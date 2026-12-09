@@ -1,0 +1,100 @@
+// Tavern-table look: dark wood, brass, parchment cards.
+import 'package:flutter/material.dart';
+
+class G {
+  static const bg = Color(0xFF17120D);
+  static const wood = Color(0xFF241B13);
+  static const row = Color(0xFF2E2319);
+  static const ink = Color(0xFFEFE3C8);
+  static const muted = Color(0xFFA8957A);
+  static const gold = Color(0xFFD4AB52);
+  static const parchment = Color(0xFFE9DCC0);
+  static const cardInk = Color(0xFF241A10);
+  static const up = Color(0xFF2F7A3A);
+  static const down = Color(0xFFB02A1E);
+  static const frost = Color(0xFF1F3445);
+  static const me = Color(0xFF5FB3B0);
+  static const them = Color(0xFFD0614F);
+
+  static const display = TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700, color: ink, height: 1.05);
+
+  static ThemeData theme() {
+    final base = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: bg,
+      colorScheme: const ColorScheme.dark(
+        primary: gold,
+        onPrimary: Color(0xFF1A1209),
+        secondary: me,
+        surface: wood,
+        onSurface: ink,
+        error: them,
+      ),
+    );
+    return base.copyWith(
+      textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
+      appBarTheme: const AppBarTheme(backgroundColor: bg, foregroundColor: ink, elevation: 0),
+      bottomSheetTheme: const BottomSheetThemeData(backgroundColor: bg, showDragHandle: true),
+      dialogTheme: const DialogThemeData(backgroundColor: wood),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: ink,
+        contentTextStyle: TextStyle(color: bg, fontSize: 15),
+        behavior: SnackBarBehavior.floating,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: row,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: wood,
+        selectedColor: row,
+        side: const BorderSide(color: Colors.transparent),
+        labelStyle: const TextStyle(color: ink, fontSize: 14),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Section label used on setup and in sheets.
+class Label extends StatelessWidget {
+  final String text;
+  const Label(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6, top: 4),
+        child: Text(text, style: const TextStyle(color: G.muted, fontSize: 13)),
+      );
+}
+
+/// Single-choice chip row.
+class Choice<T> extends StatelessWidget {
+  final Map<T, String> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+  const Choice({super.key, required this.options, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final e in options.entries)
+            ChoiceChip(
+              label: Text(e.value),
+              selected: e.key == value,
+              showCheckmark: false,
+              side: BorderSide(color: e.key == value ? G.gold : Colors.transparent),
+              onSelected: (_) => onChanged(e.key),
+            ),
+        ],
+      );
+}
