@@ -1025,7 +1025,13 @@ class _MusterSheetState extends State<_MusterSheet> {
               ),
           ]),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
+        Row(children: [
+          const Icon(Icons.add_circle_outline, size: 16, color: G.muted),
+          const SizedBox(width: 6),
+          Text(t('musterStr'), style: const TextStyle(color: G.muted, fontSize: 13)),
+        ]),
+        const SizedBox(height: 6),
         Wrap(spacing: 6, runSpacing: 6, children: [
           // Plain "add one" buttons; a badge shows how many of that strength
           // are already in this row, so nothing looks pre-selected.
@@ -1047,7 +1053,7 @@ class _MusterSheetState extends State<_MusterSheet> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () => setState(() => cards.add({'s': n, 'r': r})),
-                  child: Text('+$n', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  child: Text('$n', style: G.digits(18)),
                 ),
               ),
             ),
