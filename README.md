@@ -22,6 +22,12 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **One-device mode** for counting both sides on a single phone (duel, tournament, solo).
 - **Self-update** (Android): the app checks GitHub Releases on launch, then downloads and installs the new APK.
 
+## Known limitation: the icons
+
+The biggest drawback of the app right now is that the row and ability icons don't match the ones printed on the cards. The app uses generic Material icons (a shield for close combat, a paw for Berserker and so on) instead of the original symbols.
+
+That's because most of this code was written with Claude, which is quite particular about what it will put into an app: the original card icons are CD Projekt artwork, so it wouldn't copy them into a public repository. If you own the cards and want the real symbols, you'll have to add them yourself for personal use.
+
 ## Install
 
 ### Android
