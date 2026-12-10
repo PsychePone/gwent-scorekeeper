@@ -416,19 +416,8 @@ class _PlayerBar extends StatelessWidget {
                   child: Row(children: [
                     for (var i = 0; i < 2; i++)
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: Transform.rotate(
-                          angle: 0.785,
-                          child: Container(
-                            width: 14,
-                            height: 14,
-                            decoration: BoxDecoration(
-                              color: i < sd.gems ? G.gold : Colors.transparent,
-                              border: Border.all(color: G.gold, width: 2),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: RubyGem(lit: i < sd.gems, size: 24),
                       ),
                   ]),
                 ),
@@ -539,12 +528,13 @@ class _RowView extends StatelessWidget {
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           minimumSize: const Size(44, 30),
-                          backgroundColor: horn ? G.gold : Colors.transparent,
+                          // Dark backdrop so it stays visible over frost and fog.
+                          backgroundColor: horn ? G.gold : const Color(0xB3120C07),
                           foregroundColor: horn ? G.cardInk : G.muted,
                           disabledForegroundColor: horn ? G.cardInk : G.muted.withValues(alpha: .5),
-                          shape: StadiumBorder(side: BorderSide(color: horn ? G.gold : G.muted.withValues(alpha: .3))),
+                          shape: StadiumBorder(side: BorderSide(color: horn ? G.gold : G.muted.withValues(alpha: .5))),
                         ),
-                        icon: Opacity(opacity: horn ? 1 : .4, child: abilityGlyph('horn', size: 17)),
+                        icon: Opacity(opacity: horn ? 1 : .55, child: abilityGlyph('horn', size: 17)),
                         label: const Text('×2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ),

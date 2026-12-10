@@ -471,3 +471,93 @@ class _RainPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RainPainter old) => false;
 }
+
+/// A life gem: a faceted ruby drawn by a fragment shader (shaders/gem.frag),
+/// slowly catching the light. [lit] false shows a lost, empty gem.
+class RubyGem extends StatefulWidget {
+  final bool lit;
+  final double size;
+  const RubyGem({super.key, required this.lit, this.size = 22});
+  @override
+  State<RubyGem> createState() => _RubyGemState();
+}
+
+class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
+  static Future<ui.FragmentProgram?>? _program;
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
+  ui.FragmentShader? _shader;
+
+  @override
+  void initState() {
+    super.initState();
+    _program ??= ui.FragmentProgram.fromAsset('shaders/gem.frag').then<ui.FragmentProgram?>((p) => p).catchError((_) => null);
+    _program!.then((p) {
+      if (mounted && p != null) setState(() => _shader = p.fragmentShader());
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.size;
+    if (_shader == null) {
+      // Fallback: a plain red diamond.
+      return SizedBox.square(
+        dimension: s,
+        child: Center(
+          child: Transform.rotate(
+            angle: pi / 4,
+            child: Container(
+              width: s * .62,
+              height: s * .62,
+              decoration: BoxDecoration(
+                color: widget.lit ? const Color(0xFFC0122C) : Colors.transparent,
+                border: Border.all(color: G.gold, width: 2),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return RepaintBoundary(
+      child: CustomPaint(size: Size.square(s), painter: _GemPainter(_shader!, _c, widget.lit)),
+    );
+  }
+}
+
+class _GemPainter extends CustomPainter {
+  final ui.FragmentShader shader;
+  final Animation<double> t;
+  final bool lit;
+  _GemPainter(this.shader, this.t, this.lit) : super(repaint: t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    shader
+      ..setFloat(0, size.width)
+      ..setFloat(1, size.height)
+      ..setFloat(2, t.value * 60)
+      ..setFloat(3, lit ? 1 : 0);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(_GemPainter old) => old.lit != lit || old.shader != shader;
+}
