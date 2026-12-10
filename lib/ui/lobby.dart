@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../engine.dart';
 import '../i18n.dart';
@@ -111,8 +112,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
   // ---------- Incoming invite (we become the host) ----------
 
   Future<void> _onInvite(Invite inv) async {
+    // Browser guests have no setup screen, so the host's settings apply.
+    final rules = inv.web ? _rules : inv.rules;
     final rulesText = t('inviteRules', [
-      inv.rules.turns ? t('turnsStrict') : t('turnsFree'),
+      rules.turns ? t('turnsStrict') : t('turnsFree'),
       t('f.${inv.faction}'),
     ]);
     final ok = await showDialog<bool>(
@@ -136,19 +139,49 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
     // The inviter's settings apply; "me"/"opp" are from the inviter's view.
     // Host is player 0, inviter is player 1.
-    final starter = switch (inv.first) {
-      'me' => 1,
-      'opp' => 0,
-      _ => Random().nextInt(2),
-    };
+    final starter = inv.web
+        ? switch (Prefs.firstStarter) { 'me' => 0, 'opp' => 1, _ => Random().nextInt(2) }
+        : switch (inv.first) { 'me' => 1, 'opp' => 0, _ => Random().nextInt(2) };
     final state = GameState.create(
       GPlayer(Prefs.nickname, Prefs.faction),
       GPlayer(inv.name, inv.faction),
-      inv.rules,
+      rules,
       starter: starter,
     );
     inv.conn.send({'t': 'accept', 'name': Prefs.nickname, 'faction': Prefs.faction});
     _start(GameSession.host(state, inv.conn, _lobby.takeServer(), inv.it));
+  }
+
+  Future<void> _showQr() async {
+    final ip = await localIp();
+    final port = _lobby.port;
+    if (!mounted) return;
+    final url = (ip == null || port == null) ? null : 'http://$ip:$port/';
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('qrTitle')),
+        content: SizedBox(
+          width: 280,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (url == null)
+              Text(t('qrNoIp'))
+            else ...[
+              Container(
+                color: Colors.white,
+                padding: const EdgeInsets.all(12),
+                child: QrImageView(data: url, size: 232, backgroundColor: Colors.white),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(url, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const SizedBox(height: 8),
+              Text(t('qrScan'), textAlign: TextAlign.center, style: const TextStyle(color: G.muted, fontSize: 13)),
+            ],
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(t('close')))],
+      ),
+    );
   }
 
   void _start(GameSession s) {
@@ -172,6 +205,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
               children: [
                 Text(t('visibleAs', ['${Prefs.nickname} · ${t('f.${Prefs.faction}')}']),
                     style: const TextStyle(color: G.muted)),
+                const SizedBox(height: 12),
+                Material(
+                  color: G.row,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: G.gold)),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: const Icon(Icons.qr_code_2, color: G.gold, size: 32),
+                    title: Text(t('qrTitle'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(t('qrSub'), style: const TextStyle(color: G.muted)),
+                    onTap: _showQr,
+                  ),
+                ),
                 const SizedBox(height: 16),
                 if (_lobby.error != null)
                   Text(t('netError', [_lobby.error!]), style: const TextStyle(color: G.them)),

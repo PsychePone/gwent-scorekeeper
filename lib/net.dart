@@ -14,9 +14,11 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:nsd/nsd.dart' as nsd;
 
 import 'engine.dart';
+import 'i18n.dart';
 
 const serviceType = '_gwent._tcp';
 const protocolVersion = 1;
@@ -83,6 +85,30 @@ class Invite {
   String get faction => (hello['faction'] ?? 'nr') as String;
   MatchRules get rules => MatchRules.fromJson((hello['rules'] ?? {}) as Map<String, dynamic>);
   String get first => (hello['first'] ?? 'random') as String;
+
+  /// True when the guest plays in a browser (QR join) instead of the app.
+  bool get web => hello['web'] == true;
+}
+
+/// This device's IPv4 address on the local network, or null.
+Future<String?> localIp() async {
+  try {
+    final ifs = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
+    String? fallback;
+    for (final i in ifs) {
+      for (final a in i.addresses) {
+        final ip = a.address;
+        if (ip.startsWith('192.168.') || ip.startsWith('10.') || RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(ip)) {
+          // Prefer Wi-Fi interfaces over cellular/VPN ones.
+          if (i.name.startsWith('wlan') || i.name.startsWith('en') || i.name.startsWith('ap')) return ip;
+          fallback ??= ip;
+        }
+      }
+    }
+    return fallback;
+  } catch (_) {
+    return null;
+  }
 }
 
 String _txt(Map<String, Uint8List?>? txt, String k) {
@@ -146,8 +172,30 @@ class Lobby extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Port of the lobby server, for the browser-join QR code.
+  int? get port => _server?.port;
+
+  static String? _guestPage;
+
+  /// Serves the browser guest client with the string table for the
+  /// browser's language baked in.
+  Future<void> _serveGuestPage(HttpRequest req) async {
+    _guestPage ??= await rootBundle.loadString('assets/web/guest.html');
+    final polish = (req.headers.value('accept-language') ?? '').toLowerCase().startsWith('pl');
+    final html = _guestPage!.replaceFirst('/*I18N*/{}', jsonEncode(stringsFor(polish)));
+    req.response
+      ..headers.contentType = ContentType.html
+      ..headers.set('Cache-Control', 'no-store')
+      ..write(html);
+    await req.response.close();
+  }
+
   Future<void> _onRequest(HttpRequest req) async {
     if (!WebSocketTransformer.isUpgradeRequest(req)) {
+      if (req.method == 'GET' && (req.uri.path == '/' || req.uri.path == '/index.html')) {
+        await _serveGuestPage(req);
+        return;
+      }
       req.response
         ..statusCode = HttpStatus.notFound
         ..close();

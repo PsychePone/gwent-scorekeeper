@@ -61,11 +61,13 @@ jobs:
         run: |
           flutter build apk --release --build-name="$VERSION" --build-number="$BUILD"
           mv build/app/outputs/flutter-apk/app-release.apk "gwent-counter-$VERSION.apk"
+          # Fixed-name copy so README links to releases/latest/download keep working.
+          cp "gwent-counter-$VERSION.apk" gwent-counter.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: gwent-counter-*.apk
+          path: gwent-counter*.apk
 
   ios:
     runs-on: macos-latest
@@ -86,11 +88,12 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr "gwent-counter-$VERSION-unsigned.ipa" Payload
+          cp "gwent-counter-$VERSION-unsigned.ipa" gwent-counter-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: gwent-counter-*.ipa
+          path: gwent-counter*.ipa
 
   release:
     needs: [android, ios]
@@ -105,7 +108,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" gwent-counter-*.apk gwent-counter-*.ipa \
+          gh release create "v$VERSION" gwent-counter*.apk gwent-counter*.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Gwent Counter $VERSION" \

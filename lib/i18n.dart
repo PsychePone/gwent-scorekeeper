@@ -17,6 +17,10 @@ String t(String key, [List<String> args = const []]) {
   return s;
 }
 
+/// Full string table for one language (English base + Polish overrides),
+/// injected into the browser guest page.
+Map<String, String> stringsFor(bool polish) => {..._enStrings, if (polish) ..._plStrings};
+
 String tm(Msg m) => t(m.first, m.sublist(1));
 String tms(List<Msg> m) => m.map(tm).join(' · ');
 
@@ -170,6 +174,18 @@ const _enStrings = <String, String>{
   'help3': 'Scorch destroys the strongest non-hero unit(s) on the whole board. Row Scorch hits the strongest in a row only if that row totals 10 or more.',
   'help4': 'Over Wi-Fi each player edits only their own cards and sees the opponent\'s live. Weather, Scorch and rounds affect both sides.',
   'close': 'Close',
+  // browser guest
+  'qrTitle': 'Player without the app?',
+  'qrSub': 'Show a QR code — they join in the phone browser',
+  'qrScan': 'Scan with the phone camera on the same Wi-Fi. The game opens in the browser, nothing to install.',
+  'qrNoIp': 'Could not find this phone\'s Wi-Fi address. Make sure Wi-Fi is on.',
+  'webJoin': 'Join the game',
+  'webIntro': 'You are joining a game hosted on another phone. Your choices are remembered in this browser.',
+  'webWaiting': 'Waiting for the host to accept…',
+  'webDeclined': 'The host declined or is busy',
+  'webReconnect': 'Try again',
+  'webNoConn': 'Could not reach the host. Are you on the same Wi-Fi?',
+  'webRulesNote': 'The host\'s match settings apply.',
   // engine messages
   'starts': '{0} goes first',
   'added': 'Added: {0} ({1}) — {2}',
@@ -346,6 +362,17 @@ const _plStrings = <String, String>{
   'help3': 'Pożoga niszczy najsilniejsze jednostki (nie bohaterów) na całym stole. Pożoga rzędu działa tylko, gdy rząd ma 10 lub więcej.',
   'help4': 'Przez Wi‑Fi każdy edytuje tylko swoje karty, a karty przeciwnika widzi na żywo. Pogoda, Pożoga i rundy działają na obie strony.',
   'close': 'Zamknij',
+  'qrTitle': 'Gracz bez aplikacji?',
+  'qrSub': 'Pokaż kod QR — dołączy w przeglądarce telefonu',
+  'qrScan': 'Zeskanuj aparatem telefonu w tej samej sieci Wi‑Fi. Gra otworzy się w przeglądarce, nic nie trzeba instalować.',
+  'qrNoIp': 'Nie znalazłem adresu Wi‑Fi tego telefonu. Sprawdź, czy Wi‑Fi jest włączone.',
+  'webJoin': 'Dołącz do gry',
+  'webIntro': 'Dołączasz do gry prowadzonej na innym telefonie. Twoje wybory zapamięta ta przeglądarka.',
+  'webWaiting': 'Czekam, aż gospodarz przyjmie…',
+  'webDeclined': 'Gospodarz odrzucił zaproszenie albo jest zajęty',
+  'webReconnect': 'Spróbuj ponownie',
+  'webNoConn': 'Nie mogę połączyć się z gospodarzem. Jesteś w tej samej sieci Wi‑Fi?',
+  'webRulesNote': 'Obowiązują ustawienia partii gospodarza.',
   'starts': 'Zaczyna {0}',
   'added': 'Dodano: {0} ({1}) — {2}',
   'saved': 'Zapisano: {0}',

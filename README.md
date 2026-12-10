@@ -12,6 +12,7 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **Scorch and Row Scorch, graveyard with Medic revive, spies** (a spy goes to the opponent's side but still belongs to whoever played it).
 - **All five standard factions** with their perks: Northern Realms (draw a card after each round won), Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
 - **Two turn modes**: free play, or enforced turns where a round ends when both players pass. You can also choose who starts the first round and the rounds after it. Every setup choice is remembered.
+- **Join from a browser, no install.** A friend with an iPhone (or any phone without the app) scans a QR code shown by the host and plays in Safari or Chrome on the same Wi-Fi.
 - **One-device mode** for counting both sides on a single phone.
 - **Self-update** (Android): the app checks GitHub Releases on launch, then downloads and installs the new APK.
 
@@ -43,6 +44,14 @@ On first launch iOS asks for **Local Network** access. Allow it, or the app won'
 
 The invited phone acts as host: it applies every move and sends the full state to the other phone, so both boards always match. If the connection drops, both players return to the menu.
 
+### Friend without the app (e.g. iPhone)
+
+1. On the phone with the app, open **Play over Wi-Fi** and tap **Player without the app?**. A QR code appears.
+2. Your friend scans it with the phone camera. They need to be on the same Wi-Fi, or on your hotspot.
+3. The game page opens in their browser. They enter a nickname, pick a faction and tap **Join the game**. You accept, and you're playing.
+
+The host phone serves the page itself, so no internet connection or installation is needed. Browser guests play under the host's match settings.
+
 Some guest or office Wi-Fi networks isolate devices from each other. Discovery won't work there. A home router or a phone hotspot works fine.
 
 ## Development
@@ -58,6 +67,7 @@ flutter run
 - `lib/updater.dart`: GitHub Releases update check and APK install.
 - `lib/i18n.dart`: Polish and English strings. Engine messages are translation keys, so two phones with different languages can play together.
 - `lib/ui/`: menu, setup, lobby, board and bottom sheets.
+- `assets/web/guest.html`: the browser guest client. The host app serves it at `/` with the string table injected, and it speaks the same WebSocket protocol as the app.
 
 ## Releases and signing
 
@@ -84,3 +94,14 @@ Keep the keystore safe. If it's lost, existing installs can't be updated, and ev
 ## License
 
 MIT
+
+## Downloads
+
+Latest release: [all files and release notes](https://github.com/PsychePone/psychepone-gwent-counter/releases/latest)
+
+| Platform | File |
+| --- | --- |
+| Android | [gwent-counter.apk](https://github.com/PsychePone/psychepone-gwent-counter/releases/latest/download/gwent-counter.apk) |
+| iOS (unsigned, for sideloading) | [gwent-counter-unsigned.ipa](https://github.com/PsychePone/psychepone-gwent-counter/releases/latest/download/gwent-counter-unsigned.ipa) |
+
+Older versions are on the [releases page](https://github.com/PsychePone/psychepone-gwent-counter/releases).
