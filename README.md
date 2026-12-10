@@ -4,6 +4,13 @@ A score counter for the physical Gwent card game (The Witcher 3 rules), for Andr
 
 The interface is in Polish when the phone's language is Polish, and in English otherwise.
 
+<p align="center">
+  <img src="docs/screenshots/board_weather.jpg" width="200" alt="Board with frost, fog and rain">
+  <img src="docs/screenshots/board.jpg" width="200" alt="Board with engraved rows and ruby life gems">
+  <img src="docs/screenshots/play_card.jpg" width="200" alt="Play a card: rows and abilities">
+  <img src="docs/screenshots/muster.jpg" width="200" alt="Cards pulled by Muster">
+</p>
+
 ## Features
 
 - **Create / join over Wi-Fi, no server.** The host sets the rules and advertises the game over mDNS/Bonjour. Other players pick it from a list and only set their own nickname, faction and leader. Phones then talk directly over a WebSocket.
