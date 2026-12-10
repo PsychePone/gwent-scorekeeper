@@ -10,7 +10,7 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **Automatic scoring** in Witcher 3 order: weather → Tight Bond → Morale Boost → Commander's Horn. Heroes are immune to all of it.
 - **Tight Bond pairs automatically**: cards in the same row with the same base strength count as a bond. Manual groups A/B/C cover the rare case of two different bond units with equal strength.
 - **Scorch and Row Scorch, graveyard with Medic revive, spies** (a spy goes to the opponent's side but still belongs to whoever played it).
-- **All five standard factions** with their perks: Northern Realms, Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
+- **All five standard factions** with their perks: Northern Realms (draw a card after each round won), Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
 - **Two turn modes**: free play, or enforced turns where a round ends when both players pass. You can also choose who starts the first round and the rounds after it. Every setup choice is remembered.
 - **One-device mode** for counting both sides on a single phone.
 - **Self-update** (Android): the app checks GitHub Releases on launch, then downloads and installs the new APK.
