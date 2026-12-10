@@ -70,14 +70,14 @@ jobs:
           ANDROID_KEY_ALIAS: gwent
         run: |
           flutter build apk --release --build-name="$VERSION" --build-number="$BUILD"
-          mv build/app/outputs/flutter-apk/app-release.apk "gwent-counter-$VERSION.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "gwent-scorekeeper-$VERSION.apk"
           # Fixed-name copy so README links to releases/latest/download keep working.
-          cp "gwent-counter-$VERSION.apk" gwent-counter.apk
+          cp "gwent-scorekeeper-$VERSION.apk" gwent-scorekeeper.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: gwent-counter*.apk
+          path: gwent-scorekeeper*.apk
 
   ios:
     runs-on: macos-latest
@@ -97,13 +97,13 @@ jobs:
           flutter build ios --release --no-codesign --build-name="$VERSION" --build-number="$BUILD"
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qr "gwent-counter-$VERSION-unsigned.ipa" Payload
-          cp "gwent-counter-$VERSION-unsigned.ipa" gwent-counter-unsigned.ipa
+          zip -qr "gwent-scorekeeper-$VERSION-unsigned.ipa" Payload
+          cp "gwent-scorekeeper-$VERSION-unsigned.ipa" gwent-scorekeeper-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: gwent-counter*.ipa
+          path: gwent-scorekeeper*.ipa
 
   release:
     needs: [android, ios]
@@ -118,8 +118,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" gwent-counter*.apk gwent-counter*.ipa \
+          gh release create "v$VERSION" gwent-scorekeeper*.apk gwent-scorekeeper*.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Gwent Counter $VERSION" \
+            --title "Gwent Scorekeeper $VERSION" \
             --notes "Automatic build from ${GITHUB_SHA::7}. Android: install the APK (updates in-app afterwards). iOS: sideload the unsigned IPA, see README."

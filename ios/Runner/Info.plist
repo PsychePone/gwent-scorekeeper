@@ -7,13 +7,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Finds other Gwent Counter players on your Wi-Fi so you can play together.</string>
+	<string>Finds other Gwent Scorekeeper players on your Wi-Fi so you can play together.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_gwent._tcp</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Gwent Counter</string>
+	<string>Gwent Scorekeeper</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

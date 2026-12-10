@@ -12,7 +12,7 @@ import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const repo = 'PsychePone/psychepone-gwent-counter';
+const repo = 'PsychePone/gwent-scorekeeper';
 
 class Release {
   final String tag;
@@ -38,7 +38,7 @@ class Updater {
     try {
       final req = await client.getUrl(Uri.parse('https://api.github.com/repos/$repo/releases/latest'));
       req.headers.set('Accept', 'application/vnd.github+json');
-      req.headers.set('User-Agent', 'gwent-counter');
+      req.headers.set('User-Agent', 'gwent-scorekeeper');
       final res = await req.close().timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
@@ -64,7 +64,7 @@ class Updater {
       await launchUrl(Uri.parse(r.pageUrl), mode: LaunchMode.externalApplication);
       return;
     }
-    await for (final e in OtaUpdate().execute(r.apkUrl!, destinationFilename: 'gwent-counter.apk')) {
+    await for (final e in OtaUpdate().execute(r.apkUrl!, destinationFilename: 'gwent-scorekeeper.apk')) {
       switch (e.status) {
         case OtaStatus.DOWNLOADING:
           yield int.tryParse(e.value ?? '') ?? 0;

@@ -37,7 +37,7 @@ String cardTag(GCard c) {
 String cardLabel(GCard c) => c.name.isEmpty ? t('card') : c.name;
 
 const _enStrings = <String, String>{
-  'appTitle': 'Gwent Counter',
+  'appTitle': 'Gwent Scorekeeper',
   'card': 'Card',
   'defaultPlayer': 'Player',
   'hero': 'Hero',

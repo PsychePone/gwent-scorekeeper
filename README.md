@@ -1,4 +1,4 @@
-# Gwent Counter
+# Gwent Scorekeeper
 
 A score counter for the physical Gwent card game (The Witcher 3 rules), for Android and iOS. One player creates a game, the others join over the same Wi-Fi, and everyone shares one live board. Each player edits their own cards, sees everyone else's as they're played, and the app does the maths.
 
@@ -26,13 +26,13 @@ The interface is in Polish when the phone's language is Polish, and in English o
 
 ### Android
 
-Download `gwent-counter-<version>.apk` from the [latest release](../../releases/latest) and open it. Android will ask you to allow installs from your browser or file manager. After that, new versions show up as a banner in the app menu.
+Download `gwent-scorekeeper-<version>.apk` from the [latest release](../../releases/latest) and open it. Android will ask you to allow installs from your browser or file manager. After that, new versions show up as a banner in the app menu.
 
 Android may still warn about an app from an unknown developer (Play Protect). That's normal for apps installed outside Google Play. Every release is signed with the same key, so updates install over the existing app without errors.
 
 ### iOS
 
-Apple only allows signed apps, so CI publishes an **unsigned** `gwent-counter-<version>-unsigned.ipa`. Ways to install it:
+Apple only allows signed apps, so CI publishes an **unsigned** `gwent-scorekeeper-<version>-unsigned.ipa`. Ways to install it:
 
 1. **Sideloadly or AltStore** (Windows or macOS) with a free Apple ID. The tool signs the IPA with your account and installs it over USB. With a free Apple ID the app expires after 7 days. Re-sign it (AltStore can refresh automatically), or reinstall it from the newest release.
 2. **Apple Developer Program** (99 USD/year). Signed builds last a year and you can distribute through TestFlight, which also handles updates. You'd need to add signing to CI: certificates plus a provisioning profile.
@@ -103,11 +103,11 @@ MIT
 
 ## Downloads
 
-Latest release: [all files and release notes](https://github.com/PsychePone/psychepone-gwent-counter/releases/latest)
+Latest release: [all files and release notes](https://github.com/PsychePone/gwent-scorekeeper/releases/latest)
 
 | Platform | File |
 | --- | --- |
-| Android | [gwent-counter.apk](https://github.com/PsychePone/psychepone-gwent-counter/releases/latest/download/gwent-counter.apk) |
-| iOS (unsigned, for sideloading) | [gwent-counter-unsigned.ipa](https://github.com/PsychePone/psychepone-gwent-counter/releases/latest/download/gwent-counter-unsigned.ipa) |
+| Android | [gwent-scorekeeper.apk](https://github.com/PsychePone/gwent-scorekeeper/releases/latest/download/gwent-scorekeeper.apk) |
+| iOS (unsigned, for sideloading) | [gwent-scorekeeper-unsigned.ipa](https://github.com/PsychePone/gwent-scorekeeper/releases/latest/download/gwent-scorekeeper-unsigned.ipa) |
 
-Older versions are on the [releases page](https://github.com/PsychePone/psychepone-gwent-counter/releases).
+Older versions are on the [releases page](https://github.com/PsychePone/gwent-scorekeeper/releases).
