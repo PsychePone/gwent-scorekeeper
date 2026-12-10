@@ -202,14 +202,24 @@ class JoinedRoom extends ChangeNotifier {
   List<Map<String, dynamic>> members = [];
   String? reason;
 
+  /// Set when the game is already running and the host asks which seat is
+  /// ours (see GameSession._reclaim); answer with [claim].
+  List<Map<String, dynamic>>? claimSeats;
+
   JoinedRoom._(this.conn, this.it, this.host, this.port, this.myId);
 
   /// Connects and sends the profile. Throws when the host is unreachable.
   static Future<JoinedRoom> join(String host, int port, Profile me) async {
     final conn = await Conn.connect(host, port);
     final r = JoinedRoom._(conn, StreamIterator(conn.messages), host, port, me.id);
-    conn.send({'t': 'hello', 'v': protocolVersion, ...me.toJson()});
+    conn.send({'t': 'hello', 'v': protocolVersion, 'cap': ['claim'], ...me.toJson()});
     return r;
+  }
+
+  void claim(int seat) {
+    claimSeats = null;
+    conn.send({'t': 'claim', 'seat': seat});
+    notifyListeners();
   }
 
   /// Follows room updates until the game starts. Returns the session, or
@@ -221,6 +231,9 @@ class JoinedRoom extends ChangeNotifier {
         case 'room':
           mode = (m['mode'] ?? 'duel') as String;
           members = ((m['members'] ?? []) as List).cast<Map<String, dynamic>>();
+          notifyListeners();
+        case 'claim':
+          claimSeats = ((m['seats'] ?? []) as List).cast<Map<String, dynamic>>();
           notifyListeners();
         case 'full':
         case 'started':
@@ -493,7 +506,9 @@ Future<Conn?> acceptOrServe(HttpRequest req) async {
 
 /// A guest seat as the host sees it. [conn] is null while disconnected.
 class HostPeer {
-  final String id;
+  /// The device id; replaced when a player takes their seat back from
+  /// another device or browser.
+  String id;
   final int seat;
   Conn? conn;
   StreamIterator<Map<String, dynamic>>? it;
@@ -599,12 +614,17 @@ class GameSession extends ChangeNotifier {
     }
     final m = it.current;
     final id = (m['id'] ?? '') as String;
-    final peer = peers.where((p) => p.id == id).firstOrNull;
+    var peer = peers.where((p) => p.id == id).firstOrNull;
+    // A device we don't know: the player may have come back from another
+    // browser, a private tab, or with cleared storage. Give them their seat
+    // back instead of locking them out of the game.
+    if (peer == null && m['t'] == 'hello') peer = await _reclaim(m, c, it);
     if (peer == null) {
       c.send({'t': 'started'});
       await c.close();
       return;
     }
+    peer.id = id;
     // Same device again (rejoin, or a fresh join after an app restart).
     await peer.conn?.close();
     peer
@@ -613,6 +633,32 @@ class GameSession extends ChangeNotifier {
     _watchPeer(peer);
     c.send({'t': 'start', 'seat': peer.seat, 's': state.toJson()});
     notifyListeners();
+  }
+
+  /// Finds the seat a returning player belongs to: the one with their
+  /// nickname, or else the one they pick from a list (guests that support
+  /// it say so with cap: ['claim']). Seats whose player is still connected
+  /// are offered too: an old connection can linger for a few seconds after
+  /// a browser is closed.
+  Future<HostPeer?> _reclaim(Map<String, dynamic> hello, Conn c, StreamIterator<Map<String, dynamic>> it) async {
+    if (peers.isEmpty) return null;
+    String norm(String v) => v.trim().toLowerCase();
+    final name = norm('${hello['name'] ?? ''}');
+    final byName = peers.where((p) => norm(state.seats[p.seat].name) == name).toList();
+    if (name.isNotEmpty && byName.length == 1) return byName.first;
+    if (!((hello['cap'] as List?)?.contains('claim') ?? false)) return null;
+    final offer = [...peers]..sort((a, b) => (a.online ? 1 : 0) - (b.online ? 1 : 0));
+    c.send({
+      't': 'claim',
+      'seats': [
+        for (final p in offer)
+          {'seat': p.seat, 'name': state.seats[p.seat].name, 'faction': state.seats[p.seat].faction, 'online': p.online}
+      ],
+    });
+    final got = await it.moveNext().timeout(const Duration(minutes: 5), onTimeout: () => false);
+    if (!got || it.current['t'] != 'claim') return null;
+    final seat = it.current['seat'];
+    return peers.where((p) => p.seat == seat).firstOrNull;
   }
 
   void _broadcast() {

@@ -139,6 +139,36 @@ class _JoinScreenState extends State<JoinScreen> {
 
   Widget _waiting() {
     final room = _room;
+    final claim = room?.claimSeats;
+    if (claim != null) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        children: [
+          Text(t('claimTitle'), style: G.display.copyWith(fontSize: 30)),
+          const SizedBox(height: 8),
+          Text(t('claimHelp'), style: const TextStyle(color: G.muted)),
+          const SizedBox(height: 16),
+          for (final c in claim)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: G.wood,
+                borderRadius: BorderRadius.circular(12),
+                child: ListTile(
+                  leading: factionGlyph('${c['faction']}', size: 32),
+                  title: Text('${c['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                    [t('f.${c['faction']}'), if (c['online'] == true) t('connectedTag')].join(' · '),
+                    style: const TextStyle(color: G.muted),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => room!.claim(c['seat'] as int),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
     final host = room?.members.where((m) => m['host'] == true).firstOrNull;
     final hostName = (host?['name'] ?? _joining?.hostName ?? '?') as String;
     final team = room?.mode == 'team';

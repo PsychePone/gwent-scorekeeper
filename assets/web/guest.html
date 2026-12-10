@@ -206,16 +206,21 @@ function connect(rejoin){
   if(!rejoin)overlay(`<div class="spin"></div><p>${esc(t('webWaiting'))}</p>`);
   let s;try{s=new WebSocket('ws://'+location.host+'/')}catch(e){retryLater(rejoin);return}
   ws=s;
-  s.onopen=()=>send(rejoin?{t:'rejoin',v:2,id,seat:ME}:{t:'hello',v:2,...profile()});
+  s.onopen=()=>send(rejoin?{t:'rejoin',v:2,id,seat:ME}:{t:'hello',v:2,cap:['claim'],...profile()});
   s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}
     if(m.t==='room')drawRoom(m);
     else if(m.t==='start'){ME=m.seat;G=m.s;startGame()}
     else if(m.t==='state'){G=m.s;render()}
+    else if(m.t==='claim')drawClaim(m.seats);
     else if(m.t==='err')toast(tm(m.m),true);
     else if(m.t==='full'||m.t==='started'){store.del('game');started=false;fail(t(m.t==='full'?'roomFull':'roomStarted'))}};
   s.onclose=()=>{if(ws!==s||closing)return;if(started){const rc=$('rc');if(rc)rc.hidden=false;retryLater(true)}else if(!rejoin)fail(t('webNoConn'));else retryLater(true)};
 }
 let retryT;function retryLater(rejoin){clearTimeout(retryT);retryT=setTimeout(()=>connect(rejoin),2000)}
+// The game is already running: pick which player we are to get back in.
+function drawClaim(seats){overlay(`<h2>${esc(t('claimTitle'))}</h2><p class="muted">${esc(t('claimHelp'))}</p>`
+  +seats.map(x=>`<button class="opt it" data-claim="${x.seat}">${ic('f.'+x.faction,'ti')}<span class="tx"><b>${esc(x.name)}</b><span>${esc(t('f.'+x.faction))}${x.online?' · '+esc(t('connectedTag')):''}</span></span></button>`).join(''));
+  $('ovBody').onclick=e=>{const b=e.target.closest('[data-claim]');if(!b)return;$('ovBody').onclick=null;overlay(`<div class="spin"></div><p>${esc(t('webWaiting'))}</p>`);send({t:'claim',seat:+b.dataset.claim})}}
 function drawRoom(m){const host=m.members.find(x=>x.host);
   overlay(`<h2 style="margin-bottom:6px">${esc(t('mode.'+m.mode))}</h2><div class="spin" style="margin:12px auto"></div><p>${esc(t('waitHost',[host?host.name:'?']))}</p>`
     +m.members.map(x=>`<div class="mem"><b>${esc(x.name)}${x.id===id?' ('+esc(t('you'))+')':''}${m.mode==='team'?' · '+esc(t(x.team===0?'teamA':'teamB')):''}</b><br><span class="muted">${ic('f.'+x.faction,'fi')}${esc(t('f.'+x.faction))}${x.ld?' · '+esc(leaderLabel(x.ld,x.ldn)):''}</span></div>`).join(''))}
