@@ -32,27 +32,17 @@ class Updater {
     build = int.tryParse(info.buildNumber) ?? 0;
   }
 
-  /// Release channel: "main", or a branch such as "card-icons" whose
-  /// builds are published as pre-releases tagged `v1.0.N-branch`.
-  static const channel = String.fromEnvironment('CHANNEL', defaultValue: 'main');
-
   /// Returns a newer release, or null when up to date or offline.
   static Future<Release?> check() async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
-      final main = channel == 'main';
-      final req = await client.getUrl(Uri.parse(
-          'https://api.github.com/repos/$repo/releases${main ? '/latest' : '?per_page=30'}'));
+      final req = await client.getUrl(Uri.parse('https://api.github.com/repos/$repo/releases/latest'));
       req.headers.set('Accept', 'application/vnd.github+json');
       req.headers.set('User-Agent', 'gwent-scorekeeper');
       final res = await req.close().timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final body = jsonDecode(await res.transform(utf8.decoder).join());
-      // Branch builds only update from releases of the same branch.
-      final j = main
-          ? body as Map<String, dynamic>
-          : (body as List).cast<Map<String, dynamic>>().where((r) => (r['tag_name'] as String).endsWith('-$channel')).firstOrNull;
-      if (j == null) return null;
+      final j = body as Map<String, dynamic>;
       final tag = j['tag_name'] as String;
       final b = int.tryParse(tag.split('-').first.split('.').last) ?? 0;
       if (b <= build) return null;
