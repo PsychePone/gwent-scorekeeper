@@ -17,7 +17,7 @@
 :root{--bg:#17120d;--wood:#241b13;--row:#2e2319;--ink:#efe3c8;--mut:#a8957a;--gold:#d4ab52;--card:#e9dcc0;--cink:#241a10;--up:#2f7a3a;--dn:#b02a1e;--frost:#1f3445;--me:#5fb3b0;--them:#d0614f}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 @font-face{font-family:CardDigits;src:url(/font);font-display:swap;size-adjust:125%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+body{margin:0;background:var(--bg) url(/tex/table.webp) 0 0/960px;color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
 h1,h2,.disp{font-family:CardDigits,Georgia,"Times New Roman",serif;font-weight:700;line-height:1.05;margin:0}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;min-height:44px}
 button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -61,7 +61,7 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 #game{display:none}
 .top{position:sticky;top:0;z-index:4;background:var(--bg);padding:10px 12px;font-weight:700}
 .banner{background:var(--row);border:1px solid var(--gold);border-radius:10px;padding:10px 12px;margin:6px 0}
-.pl{padding:8px 10px;background:var(--wood);border-radius:12px;border:2px solid transparent;margin:4px 0}
+.pl{padding:8px 10px;background:linear-gradient(#0000008c,#0000008c),var(--wood) url(/tex/lane.webp) 0 0/768px;border-radius:12px;border:2px solid transparent;margin:4px 0;box-shadow:0 3px 6px #0008}
 .pl .hd{display:flex;align-items:center;gap:10px}
 .pl.act{border-color:var(--gold)}
 .pl .tot{font-family:CardDigits,Georgia,serif;font-size:42px;font-weight:700;line-height:1;width:64px;text-align:right}
@@ -73,8 +73,11 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .ldr{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ldr button{min-height:34px;font-size:13px;padding:0 10px;border-radius:17px;background:var(--row);border:1px solid #d4ab5299}
 .ldr button.off{color:var(--mut);border-color:transparent}
-.row{display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;background:var(--row);border-radius:8px;padding:5px;min-height:78px;margin-bottom:4px}
-.row.w{background:linear-gradient(90deg,var(--frost),var(--row) 70%)}
+.row{position:relative;display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;border-radius:8px;padding:5px;min-height:78px;margin-bottom:5px;background:linear-gradient(#0000006b,#0000006b),var(--row) url(/tex/table.webp) 0 0/960px;border:1.5px solid #0e0905aa;box-shadow:inset 0 9px 10px -5px #000a,inset 0 -6px 8px -5px #0008,inset 7px 0 8px -6px #0009,inset -7px 0 8px -6px #0007,0 1.5px 0 0 #c9a36a40;overflow:hidden}
+.row>.rl,.row>.cards{position:relative;z-index:2}
+.row canvas.fx{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.row .eng{position:absolute;top:0;bottom:0;left:93px;right:0;z-index:1;pointer-events:none;background:#060302b3;-webkit-mask:var(--m) center/62px no-repeat;mask:var(--m) center/62px no-repeat;filter:drop-shadow(0 1px 0 #c9a06a1f)}
+
 .rl{display:grid;align-content:center;justify-items:center;gap:2px;text-align:center;border-right:1px solid #d4ab524d;padding-right:4px}
 .rl b{font-family:CardDigits,Georgia,serif;font-size:28px;line-height:1}.rl span{font-size:11px;color:var(--mut);line-height:1.1}
 .hn{min-height:30px;font-size:11px;font-weight:700;padding:0 8px;border-radius:15px;border:1px solid var(--mut);color:var(--mut)}
@@ -250,8 +253,181 @@ function plHTML(pi){const P=G.sides[pi],ss=seatsOn(pi),passed=ss.every(i=>G.seat
    +(ffa?`<span class="pts">${esc(t('pts',[String(P.pts||0),String(G.seats.length+1)]))}</span>`:`<span class="gems" aria-label="${esc(t('gems',[String(P.gems)]))}">${[0,1].map(i=>`<i class="gem${i<P.gems?' on':''}"></i>`).join('')}</span>`)
    +`<button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`
    +(ss.some(i=>G.seats[i].ld)?`<div class="ldr">${ss.filter(i=>G.seats[i].ld).map(i=>{const x=G.seats[i],l=LEADERS.find(q=>q.id===x.ld),off=x.ldu||blocked(i);return`<button data-ldr="${i}" class="${off?'off':''}">${esc(leaderLabel(x.ld,x.ldn).split(': ').pop())}${l&&l.kind==='passive'?' ✦':''}</button>`}).join('')}</div>`:'')+`</div>`}
+// Row engravings: the dark symbol of the row icon, rebuilt as a smooth mask.
+const ENG={};
+function buildEng(){ROWS.forEach(r=>{if(!ICONS.has('row.'+r))return;const img=new Image();img.onload=()=>{
+  const N=384,c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,N,N);
+  const d=x.getImageData(0,0,N,N),p=d.data;for(let i=0;i<N*N;i++){const X=i%N,Y=(i/N)|0,rr=Math.hypot(X-N/2,Y-N/2),l=(p[i*4]*.3+p[i*4+1]*.59+p[i*4+2]*.11)/255;
+    const m=rr<N*.41?Math.min(1,Math.max(0,(.55-l)/.3))*p[i*4+3]/255:0;p[i*4]=p[i*4+1]=p[i*4+2]=255;p[i*4+3]=m*255}
+  x.putImageData(d,0,0);const c2=document.createElement('canvas');c2.width=c2.height=N;const y=c2.getContext('2d');y.filter='blur(2.6px)';y.drawImage(c,0,0);
+  const e=y.getImageData(0,0,N,N),q=e.data;for(let i=0;i<N*N;i++){let a=(q[i*4+3]/255-.28)/.3;a=Math.min(1,Math.max(0,a));a=a*a*(3-2*a);q[i*4+3]=a*255}
+  y.putImageData(e,0,0);ENG[r]=`url(${c2.toDataURL()})`;if(G)render()};img.src='/icons/'+encodeURIComponent('row.'+r)})}
+// Weather drawn by a WebGL fragment shader (same as the app's shaders/weather.frag)
+// into each weather row's canvas.
+const FX=(()=>{const cv=document.createElement('canvas');const gl=cv.getContext('webgl',{premultipliedAlpha:true});if(!gl)return{ok:false};
+  const src=`precision highp float;
+uniform vec2 uSize;
+uniform float uTime;
+uniform float uKind;
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 5; i++) {
+    v += a * noise(p);
+    p = p * 2.03 + vec2(17.1, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Distance to the nearest Voronoi cell edge, for ice crystal facets.
+float voronoiEdge(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float d1 = 8.0;
+  float d2 = 8.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 o = vec2(hash(i + g), hash(i + g + 7.7));
+      float d = length(g + o - f);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+    }
+  }
+  return d2 - d1;
+}
+
+vec4 frost(vec2 q, float aspect) {
+  // q: x in row heights, y in 0..1. Frost creeps in from the edges and
+  // slowly breathes; the inside stays a cold haze.
+  float t = uTime;
+  float edge = min(min(q.y, 1.0 - q.y), min(q.x, aspect - q.x) * 0.6);
+  vec2 warp = vec2(fbm(q * 1.7 + vec2(t * 0.02, 0.0)), fbm(q * 1.7 + vec2(3.1, t * 0.015))) - 0.5;
+  float grow = fbm(q * 2.2 + warp * 1.5);
+  float creep = 0.04 * sin(t * 0.35 + q.x * 0.8);
+  float cover = smoothstep(0.22, 0.0, edge - grow * 0.24 + creep + 0.02);
+  // Ice structure: domain-warped ridged noise gives branching, fern-like veins.
+  vec2 w = q * 6.0 + warp * 4.0;
+  float ridge = 1.0 - abs(fbm(w) * 2.0 - 1.0);
+  ridge = pow(ridge, 6.0);
+  float fine = 1.0 - abs(fbm(q * 18.0 + warp * 6.0) * 2.0 - 1.0);
+  fine = pow(fine, 8.0);
+  float ice = clamp(cover * (0.25 + ridge * 0.8 + fine * 0.45), 0.0, 1.0);
+  // Cold haze drifting over the whole row.
+  float haze = fbm(q * vec2(1.3, 2.0) + vec2(t * 0.05, t * 0.02)) * 0.22;
+  // Soft twinkles.
+  vec2 g = q * 20.0 + warp * 2.0;
+  vec2 gi = floor(g);
+  float tw = hash(gi);
+  float gd = length(fract(g) - vec2(0.5));
+  float glint = step(0.94, tw) * smoothstep(0.18, 0.0, gd) * cover * pow(0.5 + 0.5 * sin(t * 1.7 + tw * 60.0), 4.0);
+  float a = clamp(0.12 + haze + ice * 0.72 + glint, 0.0, 1.0);
+  vec3 col = mix(vec3(0.34, 0.54, 0.72), vec3(0.90, 0.96, 1.0), clamp(ice * 1.2 + glint + haze, 0.0, 1.0));
+  return vec4(col * a, a);
+}
+
+vec4 fog(vec2 q, float aspect) {
+  float t = uTime * 0.06;
+  float f1 = fbm(q * vec2(1.2, 1.6) + vec2(t * 3.0, t * 0.7));
+  float f2 = fbm(q * vec2(2.4, 2.8) - vec2(t * 4.5, -t));
+  float f3 = fbm(q * 5.0 + vec2(f1, f2) * 2.0 + vec2(t * 6.0, 0.0));
+  float d = smoothstep(0.32, 0.85, f1 * 0.55 + f2 * 0.3 + f3 * 0.35);
+  float a = 0.12 + d * 0.62;
+  vec3 col = mix(vec3(0.55, 0.58, 0.62), vec3(0.88, 0.90, 0.92), d);
+  return vec4(col * a, a);
+}
+
+vec4 rain(vec2 q, float aspect) {
+  float t = uTime;
+  // Gusts: the slant sways slowly and differs along the row.
+  float gust = 0.22 + 0.12 * sin(t * 0.4) + 0.08 * (fbm(vec2(q.x * 0.3, t * 0.2)) - 0.5);
+  // Sheets of heavier rain sweeping through.
+  float sheet = smoothstep(0.35, 0.75, fbm(vec2(q.x * 0.6 - t * 0.35, q.y * 0.8 - t * 0.5)));
+  float streaks = 0.0;
+  for (int l = 0; l < 4; l++) {
+    float fl = float(l);
+    float cols = 6.0 + fl * 5.0;
+    vec2 p = vec2((q.x + q.y * gust) * cols, q.y);
+    float colId = floor(p.x);
+    // Every column falls at its own speed.
+    float sp = 1.3 + fl * 0.45 + hash(vec2(colId, fl)) * 0.8;
+    // Minus: the pattern moves towards larger y, i.e. down the screen.
+    p.y = p.y * (1.2 + fl * 0.3) - t * sp + hash(vec2(colId, fl + 4.0)) * 10.0;
+    vec2 id = vec2(colId, floor(p.y));
+    // fy runs up from the bottom of the cell: the bright head leads, the
+    // tail trails above it.
+    vec2 f = vec2(fract(p.x), 1.0 - fract(p.y));
+    float on = step(0.45 - sheet * 0.3, hash(id + fl * 13.0));
+    float x = 0.2 + 0.6 * hash(id + 3.1 + fl);
+    float len = 0.3 + 0.45 * hash(id + 9.4);
+    float w = 0.05 + fl * 0.025;
+    // Soft head, long fading tail: reads as motion blur.
+    float d = smoothstep(w, 0.0, abs(f.x - x)) * smoothstep(0.0, 0.05, f.y) * pow(smoothstep(len, 0.0, f.y), 1.5);
+    streaks += d * on * (0.8 - fl * 0.16);
+  }
+  // Splashes: small bright bursts scattered over the row.
+  vec2 sc = q * vec2(3.0, 2.0);
+  vec2 si = floor(sc);
+  float ph = fract(t * (0.8 + hash(si) * 0.6) + hash(si + 2.0));
+  vec2 sp2 = vec2(0.2 + 0.6 * hash(si + 5.0), 0.3 + 0.6 * hash(si + 7.0));
+  float r = length((fract(sc) - sp2) * vec2(1.0, 2.2));
+  float splash = smoothstep(0.03, 0.0, abs(r - ph * 0.22)) * (1.0 - ph) * 0.7;
+  float mist = fbm(q * vec2(2.0, 3.0) + vec2(-t * 0.3, t * 0.6)) * 0.25 * (0.5 + sheet);
+  float wet = smoothstep(0.7, 1.0, q.y) * 0.16;
+  float s = clamp(streaks * (0.7 + sheet * 0.6) + splash, 0.0, 1.0);
+  float alpha = clamp(0.26 + wet + mist * 0.6 + s * 0.5, 0.0, 1.0);
+  vec3 base = vec3(0.10, 0.15, 0.22);
+  vec3 outCol = mix(base, vec3(0.80, 0.88, 0.96), clamp(s * 1.3 + mist + wet, 0.0, 1.0));
+  return vec4(outCol * alpha, alpha);
+}
+
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
+  float aspect = uSize.x / uSize.y;
+  vec2 q = vec2(px.x / uSize.y, px.y / uSize.y);
+  vec4 c;
+  if (uKind < 0.5) {
+    c = frost(q, aspect);
+  } else if (uKind < 1.5) {
+    c = fog(q, aspect);
+  } else {
+    c = rain(q, aspect);
+  }
+  gl_FragColor = c;
+}
+`;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,src));gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return{ok:false};gl.useProgram(pr);
+  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  const uS=gl.getUniformLocation(pr,'uSize'),uT=gl.getUniformLocation(pr,'uTime'),uK=gl.getUniformLocation(pr,'uKind');
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches,t0=performance.now();
+  function frame(){const t=still?3:(performance.now()-t0)/1000;
+    document.querySelectorAll('canvas.fx').forEach(c=>{const s=Math.min(devicePixelRatio||1,1.5),w=Math.round(c.clientWidth*s),h=Math.round(c.clientHeight*s);if(!w||!h)return;
+      if(c.width!==w||c.height!==h){c.width=w;c.height=h}cv.width=w;cv.height=h;gl.viewport(0,0,w,h);
+      gl.uniform2f(uS,w,h);gl.uniform1f(uT,t);gl.uniform1f(uK,{melee:0,ranged:1,siege:2}[c.dataset.k]);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      const x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(cv,0,0)});
+    requestAnimationFrame(frame)}
+  requestAnimationFrame(frame);return{ok:true}})();
+buildEng();
 function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),P=G.sides[pi],horn=P.horn[r],mard=P.mard&&P.mard[r];
-  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b title="${esc(t('row.'+r))}">${ic('row.'+r,'ic rw')}${sum}</b>${ICONS.has('row.'+r)?'':`<span>${esc(t('row.'+r))}</span>`}<button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${(c.h&&ICONS.has('hero'))||ICONS.has('ab.'+c.a)?(c.h?ic('hero'):'')+(c.a!=='none'?ic('ab.'+c.a):''):esc(tag(c))}</span></button>`).join('')}</div></div>`}
+  const seed=ROWS.indexOf(r)+pi*3;
+  return`<div class="row${G.w[r]?' w':''}" style="background-position:0 0,${(seed*173)%960}px ${(seed*97)%960}px">${ENG[r]?`<i class="eng" style="--m:${ENG[r]}"></i>`:''}${G.w[r]&&FX.ok?`<canvas class="fx" data-k="${r}"></canvas>`:''}<div class="rl"><b title="${esc(t('row.'+r))}">${ic('row.'+r,'ic rw')}${sum}</b>${ICONS.has('row.'+r)?'':`<span>${esc(t('row.'+r))}</span>`}<button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${(c.h&&ICONS.has('hero'))||ICONS.has('ab.'+c.a)?(c.h?ic('hero'):'')+(c.a!=='none'?ic('ab.'+c.a):''):esc(tag(c))}</span></button>`).join('')}</div></div>`}
 function render(){if(!G)return;
   $('status').textContent=status();
   const w=G.w,wx={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};

@@ -8,6 +8,7 @@ import '../i18n.dart';
 import '../net.dart';
 import '../prefs.dart';
 import 'card_icons.dart';
+import 'fx.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -167,7 +168,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             ),
           ],
         ),
-        body: SafeArea(
+        backgroundColor: G.bg,
+        body: DecoratedBox(
+          decoration: Wood.table,
+          child: SafeArea(
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 900),
@@ -191,6 +195,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 ].reversed.toList(),
               ),
             ),
+          ),
           ),
         ),
         bottomNavigationBar: _actions(),
@@ -256,8 +261,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () => openAdd(mySide, 'melee', tab: 2),
+      // The rows around already leave space of their own; measured on the
+      // rendered board, top 0 / bottom 10 puts the tags in the middle.
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.fromLTRB(0, 0, 0, 10),
         child: Row(children: [
           const Expanded(child: Divider(color: G.row, thickness: 2)),
           const SizedBox(width: 10),
@@ -273,6 +280,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   backgroundColor: G.frost,
                   side: const BorderSide(color: G.gold),
                   visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
           const SizedBox(width: 10),
@@ -371,12 +379,12 @@ class _PlayerBar extends StatelessWidget {
     final mine = side == screen.mySide;
     final active = g.rules.enforcedTurns && g.sideOf(g.turn) == side && g.over == null;
     return Material(
-      color: G.wood,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: active ? G.gold : Colors.transparent, width: 2),
-      ),
-      child: InkWell(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: Wood.panel(border: active ? G.gold : Colors.transparent),
+        child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
@@ -443,6 +451,7 @@ class _PlayerBar extends StatelessWidget {
           ]),
         ),
       ),
+      ),
     );
   }
 }
@@ -493,13 +502,15 @@ class _RowView extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
         borderRadius: BorderRadius.circular(8),
-        color: G.row,
+        color: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
         child: Ink(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            gradient: weather ? const LinearGradient(colors: [G.frost, G.row], stops: [0, .7]) : null,
-          ),
-          child: InkWell(
+          decoration: Wood.lane(seed: rowKeys.indexOf(row) + side * 3),
+          child: Stack(children: [
+            const Positioned.fill(child: Recess()),
+            Positioned.fill(child: RowEngraving(row: row)),
+            if (weather) Positioned.fill(child: WeatherFx(row: row)),
+            InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: editable ? () => screen.openAdd(side, row) : null,
             onLongPress: editable ? () => screen.act({'type': 'mardroeme', 'side': side, 'row': row}, actor: actor) : null,
@@ -559,6 +570,7 @@ class _RowView extends StatelessWidget {
               ]),
             ),
           ),
+          ]),
         ),
       ),
     );

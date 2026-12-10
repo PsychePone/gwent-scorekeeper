@@ -1,0 +1,473 @@
+// Table look: wood textures (assets/textures/, CC0 from Poly Haven) and
+// animated weather drawn over a row by a fragment shader.
+
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'card_icons.dart';
+import 'theme.dart';
+
+class Wood {
+  static const _table = AssetImage('assets/textures/table.webp');
+  static const _lane = AssetImage('assets/textures/lane.webp');
+
+  /// The table surface behind everything on the game screen.
+  static const table = BoxDecoration(
+    color: G.bg,
+    image: DecorationImage(image: _table, repeat: ImageRepeat.repeat, scale: 1.6, alignment: Alignment.topLeft),
+  );
+
+  /// A row: the table planks under a darkening mask, cut in like a groove.
+  /// [seed] shifts the grain so neighbouring rows don't look identical.
+  static BoxDecoration lane({bool active = false, int seed = 0}) => BoxDecoration(
+        color: G.row,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: active ? G.gold.withValues(alpha: .7) : const Color(0xAA0E0905), width: 1.5),
+        image: DecorationImage(
+          image: _table,
+          repeat: ImageRepeat.repeat,
+          scale: 1.6,
+          alignment: Alignment(((seed * 0.73) % 2) - 1, ((seed * 0.41) % 2) - 1),
+          colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .42), BlendMode.darken),
+        ),
+        // Light catching the lower lip of the groove.
+        boxShadow: const [BoxShadow(color: Color(0x40C9A36A), blurRadius: 0, spreadRadius: .5, offset: Offset(0, 1.5))],
+      );
+
+  /// Panels (player bars): the lane wood, a bit darker.
+  static BoxDecoration panel({Color border = Colors.transparent}) => BoxDecoration(
+    color: G.wood,
+    borderRadius: BorderRadius.circular(12),
+    border: Border.all(color: border, width: 2),
+    image: DecorationImage(
+      image: _lane,
+      repeat: ImageRepeat.repeat,
+      scale: 2,
+      colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .55), BlendMode.darken),
+    ),
+    boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 6, offset: Offset(0, 3))],
+  );
+}
+
+/// Inner shadows so a row reads as carved into the table: deep at the top
+/// and the left, a soft vignette towards the middle.
+class Recess extends StatelessWidget {
+  const Recess({super.key});
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(
+        child: Stack(fit: StackFit.expand, children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.all(Radius.circular(8)),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xAA000000), Color(0x00000000), Color(0x00000000), Color(0x55000000)],
+                stops: [0, .2, .8, 1],
+              ),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.all(Radius.circular(8)),
+              gradient: LinearGradient(
+                colors: [Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0x44000000)],
+                stops: [0, .06, .94, 1],
+              ),
+            ),
+          ),
+        ]),
+      );
+}
+
+/// The row's symbol engraved into the middle of the lane, like on the game
+/// board. Only the dark symbol of the row's card icon is kept, and since the
+/// icons are tiny it is rebuilt as a smooth mask (see [_EngraveMask]) before
+/// being drawn as a groove in the wood.
+class RowEngraving extends StatelessWidget {
+  final String row;
+  final double size;
+  const RowEngraving({super.key, required this.row, this.size = 62});
+
+  Widget _layer(ui.Image? mask, Color c, {double blur = 0}) {
+    Widget w = mask == null
+        ? Icon(rowIcon(row), size: size * .8, color: c)
+        : RawImage(
+            image: mask,
+            width: size,
+            height: size,
+            color: c,
+            colorBlendMode: BlendMode.srcIn,
+            filterQuality: FilterQuality.medium,
+          );
+    if (blur > 0) w = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: w);
+    return w;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = CardIcons.path('row.$row');
+    return IgnorePointer(
+      // Centred over the card area, right of the row's score column.
+      child: Padding(
+        padding: const EdgeInsets.only(left: 89),
+        child: Center(
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: FutureBuilder<ui.Image?>(
+              future: path == null ? null : _EngraveMask.of(path),
+              builder: (context, snap) {
+                if (path != null && snap.data == null) return const SizedBox();
+                final m = snap.data;
+                return Stack(children: [
+                  // Lit lower lip, the cut, and a soft shadow inside the cut.
+                  Transform.translate(
+                    offset: const Offset(0, 1.0),
+                    child: Opacity(opacity: .12, child: _layer(m, const Color(0xFFC9A06A), blur: .5)),
+                  ),
+                  _layer(m, const Color(0xB3060302)),
+                  Transform.translate(
+                    offset: const Offset(0, -.8),
+                    child: Opacity(opacity: .25, child: _layer(m, const Color(0xFF000000), blur: 1.2)),
+                  ),
+                ]);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Turns a small card icon into a smooth, high-resolution mask of its dark
+/// symbol: key out the bright medallion, scale up, blur and re-threshold,
+/// which rounds off the pixel steps. Computed once per icon at runtime.
+class _EngraveMask {
+  static final _cache = <String, Future<ui.Image?>>{};
+  static Future<ui.Image?> of(String path) => _cache[path] ??= _build(path).catchError((_) => null);
+
+  static Future<ui.Image?> _build(String path) async {
+    final data = await rootBundle.load(path);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    final src = (await codec.getNextFrame()).image;
+    final w = src.width, h = src.height;
+    final px = (await src.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!;
+    // Darkness of the symbol, inside the medallion's inner circle only.
+    final m = Float64List(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = (y * w + x) * 4;
+        final luma = (px.getUint8(i) * .3 + px.getUint8(i + 1) * .59 + px.getUint8(i + 2) * .11) / 255;
+        final a = px.getUint8(i + 3) / 255;
+        final r = sqrt(pow(x - (w - 1) / 2, 2) + pow(y - (h - 1) / 2, 2));
+        m[y * w + x] = r < w * .41 ? ((.55 - luma) / .3).clamp(0.0, 1.0) * a : 0;
+      }
+    }
+    const n = 384;
+    // Bicubic (Catmull-Rom) upscale: smoother diagonals than bilinear.
+    double cr(double p0, double p1, double p2, double p3, double t) =>
+        p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+    double at(int x, int y) => m[y.clamp(0, h - 1) * w + x.clamp(0, w - 1)];
+    var big = Float64List(n * n);
+    for (var y = 0; y < n; y++) {
+      final fy = (y + .5) * h / n - .5;
+      final y0 = fy.floor(), ty = fy - y0;
+      for (var x = 0; x < n; x++) {
+        final fx = (x + .5) * w / n - .5;
+        final x0 = fx.floor(), tx = fx - x0;
+        final rows = [
+          for (var j = -1; j <= 2; j++) cr(at(x0 - 1, y0 + j), at(x0, y0 + j), at(x0 + 1, y0 + j), at(x0 + 2, y0 + j), tx)
+        ];
+        big[y * n + x] = cr(rows[0], rows[1], rows[2], rows[3], ty).clamp(0.0, 1.0);
+      }
+    }
+    // Separable Gaussian blur, then a soft threshold back to crisp edges.
+    const sigma = 2.6, rad = 8;
+    final k = [for (var i = -rad; i <= rad; i++) exp(-i * i / (2 * sigma * sigma))];
+    final ks = k.reduce((a, b) => a + b);
+    Float64List pass(Float64List inp, bool horizontal) {
+      final out = Float64List(n * n);
+      for (var y = 0; y < n; y++) {
+        for (var x = 0; x < n; x++) {
+          var acc = 0.0;
+          for (var i = -rad; i <= rad; i++) {
+            final xx = horizontal ? (x + i).clamp(0, n - 1) : x;
+            final yy = horizontal ? y : (y + i).clamp(0, n - 1);
+            acc += inp[yy * n + xx] * k[i + rad];
+          }
+          out[y * n + x] = acc / ks;
+        }
+      }
+      return out;
+    }
+
+    big = pass(pass(big, true), false);
+    final rgba = Uint8List(n * n * 4);
+    for (var i = 0; i < n * n; i++) {
+      // Wide enough ramp to stay anti-aliased after scaling down.
+      var a = ((big[i] - .28) / .3).clamp(0.0, 1.0);
+      a = a * a * (3 - 2 * a);
+      rgba[i * 4] = 255;
+      rgba[i * 4 + 1] = 255;
+      rgba[i * 4 + 2] = 255;
+      rgba[i * 4 + 3] = (a * 255).round();
+    }
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(rgba, n, n, ui.PixelFormat.rgba8888, done.complete);
+    return done.future;
+  }
+}
+
+/// Weather over a row: frost (close combat), fog (ranged), rain (siege).
+class WeatherFx extends StatefulWidget {
+  final String row;
+  const WeatherFx({super.key, required this.row});
+  @override
+  State<WeatherFx> createState() => _WeatherFxState();
+}
+
+class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMixin {
+  static Future<ui.FragmentProgram?>? _program;
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
+  ui.FragmentShader? _shader;
+
+  @override
+  void initState() {
+    super.initState();
+    _program ??= ui.FragmentProgram.fromAsset('shaders/weather.frag').then<ui.FragmentProgram?>((p) => p).catchError((_) => null);
+    _program!.then((p) {
+      if (mounted && p != null) setState(() => _shader = p.fragmentShader());
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Respect "remove animations" in the system settings.
+    if (MediaQuery.of(context).disableAnimations) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = switch (widget.row) { 'melee' => 0.0, 'ranged' => 1.0, _ => 2.0 };
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _shader != null
+              ? _ShaderPainter(_shader!, _c, kind)
+              : switch (widget.row) {
+                  'melee' => _FrostPainter(_c),
+                  'ranged' => _FogPainter(_c),
+                  _ => _RainPainter(_c),
+                },
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShaderPainter extends CustomPainter {
+  final ui.FragmentShader shader;
+  final Animation<double> t;
+  final double kind;
+  _ShaderPainter(this.shader, this.t, this.kind) : super(repaint: t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    shader
+      ..setFloat(0, size.width)
+      ..setFloat(1, size.height)
+      ..setFloat(2, t.value * 60)
+      ..setFloat(3, kind);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(_ShaderPainter old) => old.shader != shader || old.kind != kind;
+}
+
+// Fallbacks when the shader is unavailable.
+
+// ---------------- Frost ----------------
+
+class _FrostPainter extends CustomPainter {
+  final Animation<double> t;
+  _FrostPainter(this.t) : super(repaint: t);
+
+  static final _crystals = _makeCrystals();
+
+  /// Ice crystals as branching strokes. Coordinates are in row heights, so
+  /// the shapes keep their proportions; x runs up to 10 row heights.
+  static List<List<Offset>> _makeCrystals() {
+    final r = Random(3);
+    final out = <List<Offset>>[];
+    void branch(Offset p, double a, double len, int depth) {
+      final q = p + Offset(cos(a), sin(a)) * len;
+      out.add([p, q]);
+      if (depth == 0) return;
+      for (final s in [-1, 1]) {
+        if (r.nextDouble() < .7) {
+          branch(p + (q - p) * (.35 + r.nextDouble() * .4), a + s * (.8 + r.nextDouble() * .4), len * .5, depth - 1);
+        }
+      }
+      branch(q, a + (r.nextDouble() - .5) * .4, len * .65, depth - 1);
+    }
+
+    // Seeds on the top and bottom edges, growing inwards.
+    for (var i = 0; i < 16; i++) {
+      final top = i.isEven;
+      final p = Offset(i * .62 + r.nextDouble() * .4, top ? 0 : 1);
+      final a = (top ? pi / 2 : -pi / 2) + (r.nextDouble() - .5) * 1.3;
+      branch(p, a, .16 + r.nextDouble() * .12, 2);
+    }
+    return out;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(8));
+    // Icy wash, strongest on the left.
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0x8845789E), Color(0x4430526E), Color(0x22203A50)],
+          stops: [0, .4, 1],
+        ).createShader(rect),
+    );
+    // Frost creeping in from the edges.
+    canvas.drawRRect(
+      rr.deflate(2),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8
+        ..color = const Color(0x55DDF2FF)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+    canvas.drawRRect(
+      rr.deflate(.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0x88E8F6FF),
+    );
+    final shimmer = .38 + .14 * sin(t.value * 2 * pi);
+    final line = Paint()
+      ..color = Color.fromRGBO(230, 246, 255, shimmer)
+      ..strokeWidth = 1
+      ..strokeCap = StrokeCap.round;
+    final h = size.height;
+    for (final c in _crystals) {
+      if (c[0].dx * h > size.width) continue;
+      canvas.drawLine(c[0] * h, c[1] * h, line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FrostPainter old) => false;
+}
+
+// ---------------- Fog ----------------
+
+class _FogPainter extends CustomPainter {
+  final Animation<double> t;
+  _FogPainter(this.t) : super(repaint: t);
+
+  static final _puffs = () {
+    final r = Random(11);
+    return [
+      for (var i = 0; i < 9; i++) (r.nextDouble(), .2 + r.nextDouble() * .6, .35 + r.nextDouble() * .4, .5 + r.nextDouble()),
+    ];
+  }();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, Paint()..color = const Color(0x2ED8DCE0));
+    for (final (x0, y, rad, speed) in _puffs) {
+      // Drift to the right and wrap around.
+      final x = ((x0 + t.value * speed) % 1.4 - .2) * size.width;
+      final c = Offset(x, y * size.height);
+      final radius = rad * size.height * 1.6;
+      canvas.drawCircle(
+        c,
+        radius,
+        Paint()
+          ..shader = RadialGradient(colors: const [Color(0x55E6E9EC), Color(0x00E6E9EC)])
+              .createShader(Rect.fromCircle(center: c, radius: radius)),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FogPainter old) => false;
+}
+
+// ---------------- Rain ----------------
+
+class _RainPainter extends CustomPainter {
+  final Animation<double> t;
+  _RainPainter(this.t) : super(repaint: t);
+
+  static final _drops = () {
+    final r = Random(5);
+    return [for (var i = 0; i < 70; i++) (r.nextDouble(), r.nextDouble(), .6 + r.nextDouble() * .8)];
+  }();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x55223344), Color(0x33223344)],
+        ).createShader(rect),
+    );
+    final p = Paint()
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round;
+    const slant = Offset(-5, 14);
+    for (final (x, y0, speed) in _drops) {
+      final y = ((y0 + t.value * 9 * speed) % 1.2 - .1) * size.height;
+      final start = Offset(x * (size.width + 30), y);
+      p.color = Color.fromRGBO(190, 215, 235, .25 + .3 * (speed - .6));
+      canvas.drawLine(start, start + slant * speed, p);
+    }
+    // Puddle sheen along the bottom.
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height - 6, size.width, 6),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00AACCE6), Color(0x44AACCE6)],
+        ).createShader(Rect.fromLTWH(0, size.height - 6, size.width, 6)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RainPainter old) => false;
+}

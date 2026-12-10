@@ -15,6 +15,7 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **Scorch and Row Scorch, graveyard with Medic revive (or a random revive), spies** (a spy goes to the opponent's side but still belongs to whoever played it), **Decoy**.
 - **Physical-edition abilities:** Berserker + Mardroeme (Berserker → Vildkaarl 14 with Morale, Young Berserker → Young Vildkaarl 8 with Tight Bond) and Summon (when the card leaves the battlefield, including at the end of a round, its side-deck card takes its place: Cow → Bovine Defense Force, Kambi → Hemdall, or your own).
 - **Original card icons** for rows, abilities, weather and factions (the hero card uses a gold star).
+- **A wooden table with live weather.** Rows are grooves cut into the planks with the row symbol engraved in the middle; frost, fog and rain are animated by a fragment shader (in the browser guest too, via WebGL). Animations stop when the system asks for reduced motion.
 - **GWENT font** for titles, strengths and scores, loaded from `assets/fonts/` (see [assets/fonts/README.md](assets/fonts/README.md)).
 - **Random outcomes are drawn by the app** and shown in a dialog: which Monsters unit stays, which cards Skellige revives, random revives.
 - **All five standard factions** with their perks: Northern Realms (draw a card after each round won), Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
@@ -26,6 +27,10 @@ The interface is in Polish when the phone's language is Polish, and in English o
 ## Card icons and copyright
 
 The row, ability, weather and faction icons in `assets/card_icons/` are artwork from The Witcher 3: Wild Hunt and the Gwent card game, and the GWENT font in `assets/fonts/` is by CD PROJEKT RED and Nicolai Gogoll. They are the property of CD PROJEKT S.A. (CD PROJEKT RED). This is a free, non-commercial fan project, not affiliated with or endorsed by CD PROJEKT. The icons and the font are included for personal use only and will be removed on request. Gwent, The Witcher and related marks are trademarks of CD PROJEKT S.A.
+
+## Textures
+
+The wood textures in `assets/textures/` are made from [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) and [Wood Table Worn](https://polyhaven.com/a/wood_table_worn) by [Poly Haven](https://polyhaven.com), released under CC0. Thanks!
 
 ## Install
 

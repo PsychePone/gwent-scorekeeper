@@ -444,6 +444,19 @@ Future<Conn?> acceptOrServe(HttpRequest req) async {
       return null;
     }
   }
+  // Table textures for the browser guest.
+  if (req.method == 'GET' && req.uri.path.startsWith('/tex/')) {
+    final name = req.uri.pathSegments.last;
+    if (const {'table.webp', 'lane.webp'}.contains(name)) {
+      final data = await rootBundle.load('assets/textures/$name');
+      req.response
+        ..headers.contentType = ContentType('image', 'webp')
+        ..headers.set('Cache-Control', 'max-age=86400')
+        ..add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      await req.response.close();
+      return null;
+    }
+  }
   // The number font (if bundled) for the browser guest.
   if (req.method == 'GET' && req.uri.path == '/font' && CardFont.path != null) {
     final data = await rootBundle.load(CardFont.path!);
