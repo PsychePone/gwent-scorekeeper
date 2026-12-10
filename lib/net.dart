@@ -26,6 +26,7 @@ import 'package:nsd/nsd.dart' as nsd;
 
 import 'engine.dart';
 import 'i18n.dart';
+import 'ui/card_icons.dart';
 
 const serviceType = '_gwent._tcp';
 const protocolVersion = 2;
@@ -429,6 +430,20 @@ Future<Conn?> acceptOrServe(HttpRequest req) async {
   if (WebSocketTransformer.isUpgradeRequest(req)) {
     return Conn(await WebSocketTransformer.upgrade(req));
   }
+  // Card icon images (if bundled) for the browser guest: /icons/<key>.
+  if (req.method == 'GET' && req.uri.path.startsWith('/icons/')) {
+    final p = CardIcons.path(Uri.decodeComponent(req.uri.path.substring(7)));
+    if (p != null) {
+      final data = await rootBundle.load(p);
+      final ext = p.split('.').last.toLowerCase();
+      req.response
+        ..headers.contentType = ContentType('image', ext == 'jpg' ? 'jpeg' : ext)
+        ..headers.set('Cache-Control', 'max-age=86400')
+        ..add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      await req.response.close();
+      return null;
+    }
+  }
   if (req.method == 'GET' && (req.uri.path == '/' || req.uri.path == '/index.html')) {
     // The string table and leader list for the browser's language are
     // baked into the page.
@@ -439,7 +454,8 @@ Future<Conn?> acceptOrServe(HttpRequest req) async {
     ];
     final html = _guestPage!
         .replaceFirst('/*I18N*/{}', jsonEncode(stringsFor(polish)))
-        .replaceFirst('/*LEADERS*/[]', jsonEncode(ld));
+        .replaceFirst('/*LEADERS*/[]', jsonEncode(ld))
+        .replaceFirst('/*ICONS*/[]', jsonEncode(CardIcons.all.keys.toList()));
     req.response
       ..headers.contentType = ContentType.html
       ..headers.set('Cache-Control', 'no-store')

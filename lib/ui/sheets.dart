@@ -8,6 +8,7 @@ import '../engine.dart';
 import '../i18n.dart';
 import '../net.dart';
 import '../prefs.dart';
+import 'card_icons.dart';
 import 'theme.dart';
 
 typedef Submit = void Function(Map<String, dynamic> action);
@@ -160,8 +161,8 @@ class AddCardPanelState extends State<AddCardPanel> {
     s.act({'type': type, 'side': fromSide, 'row': row}, actor: actorFor(s, fromSide));
   }
 
-  Widget _chip(String label, IconData icon, bool selected, VoidCallback onTap) => ChoiceChip(
-        avatar: Icon(icon, size: 18, color: selected ? G.gold : G.muted),
+  Widget _chip(String label, Widget Function(double size, Color color) icon, bool selected, VoidCallback onTap) => ChoiceChip(
+        avatar: icon(18, selected ? G.gold : G.muted),
         label: Text(label),
         selected: selected,
         showCheckmark: false,
@@ -228,7 +229,7 @@ class AddCardPanelState extends State<AddCardPanel> {
     return [
       Label(t('row')),
       Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), row == r, () => setState(() => row = r)),
+        for (final r in rowKeys) _chip(t('row.$r'), (sz, c) => rowGlyph(r, size: sz, color: c), row == r, () => setState(() => row = r)),
       ]),
       const SizedBox(height: 8),
       Label(t('strength')),
@@ -263,9 +264,9 @@ class AddCardPanelState extends State<AddCardPanel> {
       Label(t('perks')),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final k in abilityKeys)
-          _chip(t('ab.$k'), abilityIcon(k), ab == k, () => setState(() => ab = k)),
+          _chip(t('ab.$k'), (sz, c) => abilityGlyph(k, size: sz, color: c), ab == k, () => setState(() => ab = k)),
         FilterChip(
-          avatar: Icon(heroIcon, size: 18, color: hero ? G.gold : G.muted),
+          avatar: heroGlyph(size: 18, color: hero ? G.gold : G.muted),
           label: Text(t('hero')),
           selected: hero,
           showCheckmark: false,
@@ -301,7 +302,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final r in recents)
             ActionChip(
-              avatar: Icon(r['hero'] == true ? heroIcon : abilityIcon((r['ab'] ?? 'none') as String), size: 16),
+              avatar: r['hero'] == true ? heroGlyph(size: 16) : abilityGlyph((r['ab'] ?? 'none') as String, size: 16),
               label: Text('${(r['name'] as String?)?.isNotEmpty == true ? '${r['name']} ' : ''}${r['str']}'
                   '${r['extra'] != null ? ' + ${((r['extra']) as List).map((e) => e['s']).join(',')}' : ''}'),
               onPressed: () {
@@ -338,7 +339,7 @@ class AddCardPanelState extends State<AddCardPanel> {
     ];
   }
 
-  Widget _tile({required IconData icon, required String title, required String sub, bool active = false, VoidCallback? onTap}) =>
+  Widget _tile({required Widget icon, required String title, required String sub, bool active = false, VoidCallback? onTap}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Material(
@@ -361,7 +362,7 @@ class AddCardPanelState extends State<AddCardPanel> {
                     shape: BoxShape.circle,
                     border: Border.all(color: const Color(0xFFB88A2A), width: 2),
                   ),
-                  child: Icon(icon, color: G.cardInk, size: 24),
+                  child: Center(child: icon),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -398,7 +399,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final cv in units)
             ActionChip(
-              avatar: Icon(rowIcon(cv.card.row), size: 16),
+              avatar: rowGlyph(cv.card.row, size: 16),
               label: Text('${cv.card.name.isEmpty ? t('card') : cv.card.name} ${cv.value}'),
               onPressed: () => _table({'type': 'decoy', 'id': cv.card.id}),
             ),
@@ -408,20 +409,20 @@ class AddCardPanelState extends State<AddCardPanel> {
     return [
       Label(t('onRow')),
       Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), row == r, () => setState(() => row = r)),
+        for (final r in rowKeys) _chip(t('row.$r'), (sz, c) => rowGlyph(r, size: sz, color: c), row == r, () => setState(() => row = r)),
       ]),
       const SizedBox(height: 12),
       _tile(
-        icon: abilityIcon('horn'),
+        icon: abilityGlyph('horn', size: 24, color: G.cardInk),
         title: '${t('ab.horn')} · ${t('row.$row')}',
         sub: t('sp.horn'),
         active: sd.horn[row]!,
         onTap: () => _special('horn'),
       ),
-      _tile(icon: Icons.dangerous_outlined, title: t('scorch'), sub: t('sp.scorch'), onTap: () => _table({'type': 'scorch'})),
-      _tile(icon: abilityIcon('decoy'), title: t('ab.decoy'), sub: t('sp.decoy'), onTap: () => setState(() => picking = true)),
+      _tile(icon: abilityGlyph('scorch', size: 24, color: G.cardInk), title: t('scorch'), sub: t('sp.scorch'), onTap: () => _table({'type': 'scorch'})),
+      _tile(icon: abilityGlyph('decoy', size: 24, color: G.cardInk), title: t('ab.decoy'), sub: t('sp.decoy'), onTap: () => setState(() => picking = true)),
       _tile(
-        icon: abilityIcon('mardroeme'),
+        icon: abilityGlyph('mardroeme', size: 24, color: G.cardInk),
         title: '${t('ab.mardroeme')} · ${t('row.$row')}',
         sub: t('sp.mardroeme'),
         active: sd.mardroeme[row]!,
@@ -442,7 +443,7 @@ class AddCardPanelState extends State<AddCardPanel> {
     return [
       for (final k in active.keys)
         _tile(
-          icon: weatherIcon(k),
+          icon: weatherGlyph(k, size: 24, color: G.cardInk),
           title: t('wx.$k'),
           sub: t('wxd.$k'),
           active: active[k]!,
@@ -478,9 +479,9 @@ class AddCardPanelState extends State<AddCardPanel> {
         ]),
         const SizedBox(height: 6),
         Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), summon['r'] == r, () => setState(() => summon['r'] = r)),
+          for (final r in rowKeys) _chip(t('row.$r'), (sz, c) => rowGlyph(r, size: sz, color: c), summon['r'] == r, () => setState(() => summon['r'] = r)),
           FilterChip(
-            avatar: const Icon(heroIcon, size: 16),
+            avatar: heroGlyph(size: 16),
             label: Text(t('hero')),
             selected: summon['h'] == true,
             showCheckmark: false,
@@ -555,9 +556,9 @@ class _CardSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                if (c.hero) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(heroIcon, color: G.gold)),
+                if (c.hero) Padding(padding: const EdgeInsets.only(right: 6), child: heroGlyph(size: 24, color: G.gold)),
                 if (c.ability != 'none')
-                  Padding(padding: const EdgeInsets.only(right: 6), child: Icon(abilityIcon(c.ability), color: G.gold)),
+                  Padding(padding: const EdgeInsets.only(right: 6), child: abilityGlyph(c.ability, color: G.gold)),
                 Expanded(child: Text(cardLabel(c), style: G.display.copyWith(fontSize: 26))),
               ]),
               const SizedBox(height: 4),
@@ -604,7 +605,7 @@ class _CardSheet extends StatelessWidget {
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final r in rowKeys.where((r) => r != c.row))
                     ActionChip(
-                      avatar: Icon(rowIcon(r), size: 16),
+                      avatar: rowGlyph(r, size: 16),
                       label: Text(t('row.$r')),
                       onPressed: () => act({'type': 'edit', 'id': c.id, 'row': r}),
                     ),
@@ -622,7 +623,7 @@ class _CardSheet extends StatelessWidget {
               if (mySideCard && !c.hero && c.ability != 'decoy') ...[
                 const SizedBox(height: 8),
                 TextButton.icon(
-                  icon: Icon(abilityIcon('decoy')),
+                  icon: abilityGlyph('decoy', size: 24),
                   onPressed: () {
                     session.act({'type': 'decoy', 'id': c.id}, actor: actorFor(session, side));
                     Navigator.of(context).pop();
@@ -631,7 +632,7 @@ class _CardSheet extends StatelessWidget {
                 ),
               ],
               TextButton.icon(
-                icon: Icon(abilityIcon('scorch')),
+                icon: abilityGlyph('scorch', size: 24),
                 onPressed: () => act({'type': 'rowScorch', 'side': side, 'row': c.row}),
                 label: Text(t('rowScorchBtn')),
               ),
@@ -686,7 +687,7 @@ Future<void> showGraveSheet(BuildContext context, {required GameSession session,
                         color: G.wood,
                         borderRadius: BorderRadius.circular(10),
                         child: ListTile(
-                          leading: Icon(sd.grave[i].hero ? heroIcon : abilityIcon(sd.grave[i].ability), color: G.muted),
+                          leading: sd.grave[i].hero ? heroGlyph(size: 24, color: G.muted) : abilityGlyph(sd.grave[i].ability, size: 24, color: G.muted),
                           title: Text('${cardLabel(sd.grave[i])} · ${sd.grave[i].str}'),
                           subtitle: Text(
                             [t('row.${sd.grave[i].row}'), cardTag(sd.grave[i])].where((x) => x.isNotEmpty).join(' · '),
@@ -858,7 +859,7 @@ class _MusterSheetState extends State<_MusterSheet> {
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Icon(abilityIcon('muster'), color: G.gold),
+            abilityGlyph('muster', color: G.gold),
             const SizedBox(width: 10),
             Expanded(child: Text(t('musterTitle'), style: G.display.copyWith(fontSize: 26))),
           ]),
@@ -898,7 +899,7 @@ class _MusterSheetState extends State<_MusterSheet> {
       decoration: BoxDecoration(color: G.wood, borderRadius: BorderRadius.circular(12)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Icon(rowIcon(r), size: 20, color: G.gold),
+          rowGlyph(r, size: 20, color: G.gold),
           const SizedBox(width: 8),
           Expanded(child: Text(t('row.$r'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
           if (here.isNotEmpty) Text('${here.length} · Σ $sum', style: const TextStyle(color: G.gold)),

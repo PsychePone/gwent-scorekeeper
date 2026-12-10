@@ -63,6 +63,7 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .hn{min-height:30px;font-size:11px;font-weight:700;padding:0 8px;border-radius:15px;border:1px solid var(--mut);color:var(--mut)}
 .hn.on{background:var(--gold);border-color:var(--gold);color:#1a1209}.hn:disabled{opacity:.55}
 .mard{font-size:11px;color:var(--gold);font-weight:700}
+.ic{width:18px;height:18px;vertical-align:middle;object-fit:contain}.card .ic{width:16px;height:16px}.seg .ic{margin-right:4px}
 .cards{display:flex;flex-wrap:wrap;gap:5px;align-content:center;align-items:center;min-height:64px}
 .cards.ed{cursor:copy}.cards.ed:empty::after{content:attr(data-e);font-size:13px;color:var(--mut)}
 .card{width:56px;height:68px;background:var(--card);color:var(--cink);border-radius:6px;display:grid;justify-items:center;align-content:start;padding:3px 2px;box-shadow:0 2px 0 #0007;border:2px solid transparent;min-height:0}
@@ -130,6 +131,9 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 {
 const S=/*I18N*/{};
 const LEADERS=/*LEADERS*/[];
+// Keys of card icon images the host has bundled (served at /icons/<key>).
+const ICONS=new Set(/*ICONS*/[]);
+const ic=(k,cls='ic')=>ICONS.has(k)?`<img class="${cls}" src="/icons/${encodeURIComponent(k)}" alt="">`:'';
 const ROWS=['melee','ranged','siege'],FACS=['nr','nf','st','mo','sk'],NUMS=[0,1,2,3,4,5,6,7,8,10,15];
 const ABS=['none','bond','morale','horn','spy','medic','muster','agile','scorch','berserker','mardroeme','summon'];
 const SUMMON={summonCow:{n:'Bovine Defense Force',s:8,r:'melee',h:false},summonKambi:{n:'Hemdall',s:11,r:'melee',h:true}};
@@ -230,7 +234,7 @@ function plHTML(pi){const P=G.sides[pi],ss=seatsOn(pi),passed=ss.every(i=>G.seat
    +`<button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`
    +(ss.some(i=>G.seats[i].ld)?`<div class="ldr">${ss.filter(i=>G.seats[i].ld).map(i=>{const x=G.seats[i],l=LEADERS.find(q=>q.id===x.ld),off=x.ldu||blocked(i);return`<button data-ldr="${i}" class="${off?'off':''}">${esc(leaderLabel(x.ld,x.ldn).split(': ').pop())}${l&&l.kind==='passive'?' ✦':''}</button>`}).join('')}</div>`:'')+`</div>`}
 function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),P=G.sides[pi],horn=P.horn[r],mard=P.mard&&P.mard[r];
-  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b>${sum}</b><span>${esc(t('row.'+r))}</span><button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${esc(tag(c))}</span></button>`).join('')}</div></div>`}
+  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b>${ic('row.'+r)}${sum}</b><span>${esc(t('row.'+r))}</span><button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${(c.h&&ICONS.has('hero'))||ICONS.has('ab.'+c.a)?(c.h?ic('hero'):'')+(c.a!=='none'?ic('ab.'+c.a):''):esc(tag(c))}</span></button>`).join('')}</div></div>`}
 function render(){if(!G)return;
   $('status').textContent=status();
   const w=G.w,wx={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};
@@ -299,7 +303,7 @@ function drawUnit(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   sheet(`<h2>${esc(t(f.edit?'editTitle':'playCard'))}</h2>${tabsHTML()}
   <div class="lab">${esc(t('row'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div>
   <div class="lab">${esc(t('strength'))}</div><div class="seg nums">${NUMS.map(n=>`<button data-f="str" data-v="${n}" class="${f.str===n?'on':''}">${n}</button>`).join('')}<input id="fStr" type="number" inputmode="numeric" min="0" max="99" value="${f.str}" style="width:84px" aria-label="${esc(t('other'))}"></div>
-  <div class="lab">${esc(t('perks'))}</div><div class="seg">${ABS.map(k=>`<button data-f="ab" data-v="${k}" class="${f.ab===k?'on':''}">${esc(t('ab.'+k))}</button>`).join('')}<button data-f="hero" class="${f.hero?'on':''}">${esc(t('hero'))}</button></div>
+  <div class="lab">${esc(t('perks'))}</div><div class="seg">${ABS.map(k=>`<button data-f="ab" data-v="${k}" class="${f.ab===k?'on':''}">${ic('ab.'+k)}${esc(t('ab.'+k))}</button>`).join('')}<button data-f="hero" class="${f.hero?'on':''}">${esc(t('hero'))}</button></div>
   ${f.ab==='spy'?(opps.length>1?`<div class="lab">${esc(t('spyTarget'))}</div><div class="seg">${opps.map(o=>`<button data-f="spy" data-v="${o}" class="${(f.spy??opps[0])===o?'on':''}">${esc(sideName(o))}</button>`).join('')}</div>`:`<p class="muted" style="color:var(--gold)">${esc(t('spyHint'))}</p>`):''}
   ${f.ab==='summon'?`<div class="lab">${esc(t('summonPreset'))}</div><div class="seg">${Object.keys(SUMMON).map(k=>`<button data-f="sum" data-v="${k}" class="${f.sum.n===SUMMON[k].n?'on':''}">${esc(t(k))}</button>`).join('')}</div>`:''}
   ${f.ab==='berserker'?`<div class="lab">${esc(t('berserkPreset'))}</div><div class="seg"><button data-f="bz" data-v="14" class="${(f.ts??(f.str<=2?8:14))===14?'on':''}">${esc(t('berserkBig'))}</button><button data-f="bz" data-v="8" class="${(f.ts??(f.str<=2?8:14))===8?'on':''}">${esc(t('berserkYoung'))}</button></div>`:''}

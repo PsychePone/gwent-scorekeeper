@@ -7,6 +7,7 @@ import '../engine.dart';
 import '../i18n.dart';
 import '../net.dart';
 import '../prefs.dart';
+import 'card_icons.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -267,7 +268,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Chip(
-                  avatar: Icon(weatherIcon(k), size: 16, color: G.gold),
+                  avatar: weatherGlyph(k, size: 16, color: G.gold),
                   label: Text(t('wx.$k'), style: const TextStyle(fontSize: 12)),
                   backgroundColor: G.frost,
                   side: const BorderSide(color: G.gold),
@@ -508,7 +509,7 @@ class _RowView extends StatelessWidget {
                   width: 82,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(rowIcon(row), size: 14, color: G.muted),
+                      rowGlyph(row, size: 14, color: G.muted),
                       const SizedBox(width: 4),
                       Text('$sum', style: G.display.copyWith(fontSize: 26)),
                     ]),
@@ -526,14 +527,14 @@ class _RowView extends StatelessWidget {
                           disabledForegroundColor: horn ? G.cardInk : G.muted.withValues(alpha: .5),
                           shape: StadiumBorder(side: BorderSide(color: horn ? G.gold : G.muted.withValues(alpha: .6))),
                         ),
-                        icon: Icon(abilityIcon('horn'), size: 14),
+                        icon: abilityGlyph('horn', size: 14),
                         label: const Text('×2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ),
                     if (mard)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Icon(abilityIcon('mardroeme'), size: 16, color: G.gold),
+                        child: abilityGlyph('mardroeme', size: 16, color: G.gold),
                       ),
                   ]),
                 ),
@@ -585,8 +586,8 @@ class CardChip extends StatelessWidget {
         child: Column(children: [
           Text('${cv.value}', style: G.display.copyWith(fontSize: 24, color: color)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (c.hero) const Icon(heroIcon, size: 15, color: Color(0xFF9A6F14)),
-            if (c.ability != 'none') Icon(abilityIcon(c.ability), size: 15, color: const Color(0xFF6B4A12)),
+            if (c.hero) heroGlyph(size: 15, color: const Color(0xFF9A6F14)),
+            if (c.ability != 'none') abilityGlyph(c.ability, size: 15, color: const Color(0xFF6B4A12)),
             if (c.ability == 'bond' && c.group != null)
               Text(c.group!, style: const TextStyle(color: Color(0xFF6B4A12), fontSize: 11, fontWeight: FontWeight.w700)),
           ]),
@@ -614,7 +615,7 @@ void showHelpSheet(BuildContext context) => showModalBottomSheet(
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(children: [
-                  Icon(abilityIcon(a), size: 20, color: G.gold),
+                  abilityGlyph(a, size: 20, color: G.gold),
                   const SizedBox(width: 10),
                   Expanded(child: Text(t('ab.$a'), style: const TextStyle(fontWeight: FontWeight.w700))),
                 ]),

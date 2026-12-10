@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'i18n.dart';
 import 'prefs.dart';
+import 'ui/card_icons.dart';
 import 'ui/menu.dart';
 import 'ui/theme.dart';
 import 'updater.dart';
@@ -10,6 +11,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Prefs.init();
   await Updater.init();
+  await CardIcons.init();
   runApp(const GwentApp());
 }
 

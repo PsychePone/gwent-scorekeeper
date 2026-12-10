@@ -1,0 +1,94 @@
+// Optional card icon images.
+//
+// The app ships with generic Material icons. If image files are present in
+// assets/card_icons/ (PNG or WebP), they replace the matching icon. Files
+// are matched by keywords in their names, so a set like
+// "Tw3_gwent_close_combat.webp" works as-is, and so does "melee.png".
+// Missing files simply fall back to the built-in icon.
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'theme.dart';
+
+class CardIcons {
+  static final Map<String, String> _paths = {};
+
+  /// Keywords per icon key, checked in order against lower-case file names.
+  static const _keywords = <String, List<String>>{
+    // rows
+    'row.melee': ['close_combat', 'melee'],
+    'row.ranged': ['ranged_combat', 'ranged'],
+    'row.siege': ['siege'],
+    // abilities
+    'ab.agile': ['agile', 'close-ranged'],
+    'ab.berserker': ['berserker'],
+    'ab.bond': ['tight_bond', 'bond'],
+    'ab.horn': ['horn'],
+    'ab.mardroeme': ['mardroeme'],
+    'ab.medic': ['medic'],
+    'ab.morale': ['morale'],
+    'ab.muster': ['muster'],
+    'ab.scorch': ['scorch'],
+    'ab.spy': ['spy'],
+    'ab.summon': ['summon', 'avenger'],
+    'ab.decoy': ['decoy'],
+    'hero': ['hero'],
+    // weather
+    'wx.melee': ['biting_frost', 'frost'],
+    'wx.ranged': ['impenetrable_fog', 'fog'],
+    'wx.siege': ['torrential_rain'],
+    'wx.storm': ['skellige_rain', 'skellige_storm', 'storm'],
+    'wx.clear': ['clear_weather', 'clear'],
+    // factions
+    'f.nr': ['northern_realms', 'northern'],
+    'f.nf': ['nilfgaard'],
+    'f.st': ['scoiatael', "scoia'tael", 'scoia'],
+    'f.mo': ['monsters'],
+    'f.sk': ['skellige'],
+  };
+
+  /// Reads the bundled asset list once at startup.
+  static Future<void> init() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final files = manifest
+          .listAssets()
+          .where((p) => p.startsWith('assets/card_icons/'))
+          .where((p) => RegExp(r'\.(png|webp|jpg|jpeg)$', caseSensitive: false).hasMatch(p))
+          .toList();
+      for (final e in _keywords.entries) {
+        for (final kw in e.value) {
+          final hit = files.where((f) {
+            final name = f.split('/').last.toLowerCase();
+            // "siege" must not match "skellige_rain"; "rain" etc. are full keywords.
+            if (e.key == 'wx.siege' || e.key == 'row.siege') return name.contains(kw) && !name.contains('skellige');
+            if (e.key == 'f.sk') return name.contains('deck_skellige') || (name.contains(kw) && name.contains('deck'));
+            if (e.key == 'row.ranged') return name.contains(kw) && !name.contains('close-ranged');
+            return name.contains(kw);
+          }).firstOrNull;
+          if (hit != null) {
+            _paths[e.key] = hit;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  static String? path(String key) => _paths[key];
+
+  /// All matched files, for the browser guest.
+  static Map<String, String> get all => Map.unmodifiable(_paths);
+}
+
+Widget _glyph(String key, IconData fallback, double size, Color? color) {
+  final p = CardIcons.path(key);
+  if (p == null) return Icon(fallback, size: size, color: color);
+  return Image.asset(p, width: size * 1.25, height: size * 1.25, filterQuality: FilterQuality.medium);
+}
+
+Widget rowGlyph(String row, {double size = 18, Color? color}) => _glyph('row.$row', rowIcon(row), size, color);
+Widget abilityGlyph(String ability, {double size = 18, Color? color}) =>
+    _glyph('ab.$ability', abilityIcon(ability), size, color);
+Widget weatherGlyph(String k, {double size = 18, Color? color}) => _glyph('wx.$k', weatherIcon(k), size, color);
+Widget heroGlyph({double size = 18, Color? color}) => _glyph('hero', heroIcon, size, color);
