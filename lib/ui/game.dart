@@ -572,7 +572,7 @@ class CardChip extends StatelessWidget {
       onTap: onTap,
       child: Container(
         width: 56,
-        height: 70,
+        height: 74,
         padding: const EdgeInsets.fromLTRB(2, 3, 2, 2),
         decoration: BoxDecoration(
           gradient: c.hero
@@ -586,8 +586,8 @@ class CardChip extends StatelessWidget {
         child: Column(children: [
           Text('${cv.value}', style: G.display.copyWith(fontSize: 24, color: color)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (c.hero) heroGlyph(size: 15, color: const Color(0xFF9A6F14)),
-            if (c.ability != 'none') abilityGlyph(c.ability, size: 15, color: const Color(0xFF6B4A12)),
+            if (c.hero) heroGlyph(size: 17, color: const Color(0xFF9A6F14)),
+            if (c.ability != 'none') abilityGlyph(c.ability, size: 18, color: const Color(0xFF6B4A12)),
             if (c.ability == 'bond' && c.group != null)
               Text(c.group!, style: const TextStyle(color: Color(0xFF6B4A12), fontSize: 11, fontWeight: FontWeight.w700)),
           ]),

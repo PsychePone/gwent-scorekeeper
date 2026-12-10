@@ -354,16 +354,19 @@ class AddCardPanelState extends State<AddCardPanel> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: G.parchment,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0xFFB88A2A), width: 2),
-                  ),
-                  child: Center(child: icon),
-                ),
+                // Card icon images bring their own medallion; built-in icons get one.
+                icon is Image
+                    ? SizedBox(width: 50, height: 50, child: FittedBox(child: icon))
+                    : Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: G.parchment,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFB88A2A), width: 2),
+                        ),
+                        child: Center(child: icon),
+                      ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
