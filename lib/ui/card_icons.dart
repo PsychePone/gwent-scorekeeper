@@ -29,11 +29,11 @@ class CardIcons {
     'ab.morale': ['morale'],
     'ab.muster': ['muster'],
     // Unit ability (horned skull) vs. the Scorch special card (plain skull).
-    'ab.scorch': ['scorch_unit', 'row_scorch', 'scorch_close', 'scorch_ranged', 'scorch_siege', 'scorch'],
+    'ab.scorch': ['scorch_unit', 'scorch_row', 'row_scorch', 'scorch_close', 'scorch_ranged', 'scorch_siege', 'scorch'],
     'sp.scorch': ['scorch_special', 'scorch_card', 'scorch'],
     'ab.spy': ['spy'],
     'ab.summon': ['summon', 'avenger'],
-    'ab.decoy': ['decoy'],
+    'ab.decoy': ['decoy', 'training_dummy', 'dummy'],
     'hero': ['hero'],
     // weather
     'wx.melee': ['biting_frost', 'frost'],
@@ -78,7 +78,7 @@ class CardIcons {
     } catch (_) {}
   }
 
-  static const _unitScorch = ['scorch_unit', 'row_scorch', 'scorch_close', 'scorch_ranged', 'scorch_siege'];
+  static const _unitScorch = ['scorch_unit', 'scorch_row', 'row_scorch', 'scorch_close', 'scorch_ranged', 'scorch_siege'];
 
   static String? path(String key) => _paths[key];
 
