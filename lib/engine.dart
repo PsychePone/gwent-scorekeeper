@@ -630,11 +630,30 @@ class GameState {
           summon: (a['sum'] as Map?)?.cast<String, dynamic>(),
         );
         sides[sd].rows[row]!.add(c);
+        // Extra cards played with it in the same move: copies (count) and
+        // cards pulled from the deck by Muster (extra: [{s, r, a, h, n}]).
+        final pulled = <GCard>[
+          for (var k = 1; k < ((a['count'] ?? 1) as int).clamp(1, 9); k++) GCard.fromJson(c.toJson())..id = nextId++,
+          for (final e in ((a['extra'] ?? const []) as List).cast<Map<String, dynamic>>())
+            GCard(
+              id: nextId++,
+              name: ((e['n'] ?? '') as String).trim(),
+              str: max(0, (e['s'] ?? 0) as int),
+              ability: (e['a'] ?? 'muster') as String,
+              hero: (e['h'] ?? false) as bool,
+              row: rowKeys.contains(e['r']) ? e['r'] as String : row,
+              owner: actor,
+            ),
+        ];
+        for (final p in pulled) {
+          sides[sd].rows[p.row]!.add(p);
+        }
         final bears = ability == 'mardroeme'
             ? _mardroeme(sd, row)
             : (ability == 'berserker' && sides[sd].mardroeme[row]! && c.transform() ? 1 : 0);
         _say([
           ['added', c.name, '${c.str}', 'row.$row'],
+          if (pulled.isNotEmpty) ['addedMore', '${pulled.length}', pulled.map((x) => x.str).join(', ')],
           if (bears > 0) ['berserkers', '$bears'],
           // Unit scorch hits the same row of every opponent, each separately.
           if (ability == 'scorch')

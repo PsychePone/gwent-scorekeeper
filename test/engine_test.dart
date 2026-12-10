@@ -428,4 +428,27 @@ void main() {
       expect(s.sides[0].rows['siege']!.single.ability, 'decoy');
     });
   });
+
+  group('muster', () {
+    test('muster card plus pulled cards in one move', () {
+      final s = duel(turns: true);
+      final err = s.apply({
+        'type': 'add', 'side': 0, 'row': 'melee', 'str': 4, 'ab': 'muster',
+        'extra': [
+          {'s': 4}, {'s': 4}, {'s': 4}, {'s': 5, 'r': 'siege'},
+        ],
+      }, 0, strict: true);
+      expect(err, isNull);
+      expect(s.sides[0].rows['melee']!.length, 4);
+      expect(s.sides[0].rows['siege']!.single.str, 5);
+      expect(s.total(0), 21);
+      expect(s.turn, 1, reason: 'one move');
+    });
+
+    test('count adds identical copies', () {
+      final s = duel();
+      s.apply({'type': 'add', 'side': 0, 'row': 'ranged', 'str': 3, 'ab': 'bond', 'count': 3}, 0, strict: false);
+      expect(s.rowSum(0, 'ranged'), 27);
+    });
+  });
 }

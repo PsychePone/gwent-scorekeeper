@@ -87,6 +87,11 @@ class AddCardPanelState extends State<AddCardPanel> {
   late final sumName = TextEditingController(text: (summon['n'] ?? '') as String);
   late final sumStr = TextEditingController(text: '${summon['s'] ?? 8}');
   late int? toStr = widget.edit?.toStr;
+
+  // Several cards in one move: identical copies, or cards pulled by Muster.
+  int count = 1;
+  final List<Map<String, dynamic>> pulled = [];
+  late String pullRow = widget.row;
   late String? toAb = widget.edit?.toAbility;
 
   static int _lastStr = 4;
@@ -118,6 +123,8 @@ class AddCardPanelState extends State<AddCardPanel> {
         'name': name.text.trim(),
         if (ab == 'summon') 'sum': {...summon, 'n': sumName.text.trim(), 's': int.tryParse(sumStr.text) ?? 0},
         if (ab == 'berserker') ...{'ts': toStr, 'ta': toAb},
+        if (!editing && count > 1) 'count': count,
+        if (!editing && ab == 'muster' && pulled.isNotEmpty) 'extra': [...pulled],
       };
 
   void _submit({bool close = true}) {
@@ -128,7 +135,11 @@ class AddCardPanelState extends State<AddCardPanel> {
     if (close) {
       Navigator.of(context).pop();
     } else {
-      setState(() => name.clear());
+      setState(() {
+        name.clear();
+        pulled.clear();
+        count = 1;
+      });
     }
   }
 
@@ -268,6 +279,12 @@ class AddCardPanelState extends State<AddCardPanel> {
       ],
       if (ab == 'summon') ..._summonFields(),
       if (ab == 'berserker') ..._berserkFields(),
+      if (ab == 'muster' && !editing) ..._musterFields(),
+      if (!editing) ...[
+        const SizedBox(height: 8),
+        Label(t('count')),
+        Choice<int>(options: {for (var n = 1; n <= 5; n++) n: '×$n'}, value: count, onChanged: (v) => setState(() => count = v)),
+      ],
       const SizedBox(height: 8),
       Label(t('nameOpt')),
       TextField(controller: name, maxLength: 24, decoration: const InputDecoration(counterText: '')),
@@ -461,6 +478,35 @@ class AddCardPanelState extends State<AddCardPanel> {
             onSelected: (v) => setState(() => summon['h'] = v),
           ),
         ]),
+      ];
+
+  List<Widget> _musterFields() => [
+        const SizedBox(height: 8),
+        Label(t('musterPulled')),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final n in _strengths.where((n) => n > 0))
+            ActionChip(
+              label: Text('+$n', style: const TextStyle(fontWeight: FontWeight.w700)),
+              onPressed: () => setState(() => pulled.add({'s': n, 'r': pullRow})),
+            ),
+        ]),
+        const SizedBox(height: 6),
+        Label(t('musterRow')),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), pullRow == r, () => setState(() => pullRow = r)),
+        ]),
+        if (pulled.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            for (var i = 0; i < pulled.length; i++)
+              InputChip(
+                avatar: Icon(rowIcon(pulled[i]['r'] as String), size: 16),
+                label: Text('${pulled[i]['s']}'),
+                onDeleted: () => setState(() => pulled.removeAt(i)),
+              ),
+            TextButton(onPressed: () => setState(pulled.clear), child: Text(t('clear'))),
+          ]),
+        ],
       ];
 
   List<Widget> _berserkFields() => [
