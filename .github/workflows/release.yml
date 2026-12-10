@@ -4,12 +4,9 @@ name: Build and release
 # tagged v1.0.<run number>. The app checks the latest release on launch
 # and offers the update.
 
-# The card-icons branch (kept in sync with main)
-# is published as a pre-release, so the in-app updater on main ignores it.
-
 on:
   push:
-    branches: [main, card-icons]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -72,7 +69,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: gwent
         run: |
-          flutter build apk --release --build-name="$VERSION" --build-number="$BUILD" --dart-define=CHANNEL="$GITHUB_REF_NAME"
+          flutter build apk --release --build-name="$VERSION" --build-number="$BUILD"
           mv build/app/outputs/flutter-apk/app-release.apk "gwent-scorekeeper-$VERSION.apk"
           # Fixed-name copy so README links to releases/latest/download keep working.
           cp "gwent-scorekeeper-$VERSION.apk" gwent-scorekeeper.apk
@@ -97,7 +94,7 @@ jobs:
 
       - name: Build unsigned IPA
         run: |
-          flutter build ios --release --no-codesign --build-name="$VERSION" --build-number="$BUILD" --dart-define=CHANNEL="$GITHUB_REF_NAME"
+          flutter build ios --release --no-codesign --build-name="$VERSION" --build-number="$BUILD"
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr "gwent-scorekeeper-$VERSION-unsigned.ipa" Payload
@@ -121,15 +118,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          EXTRA=""
           TAG="v$VERSION"
           TITLE="Gwent Scorekeeper $VERSION"
-          if [ "$GITHUB_REF_NAME" != "main" ]; then
-            TAG="v$VERSION-$GITHUB_REF_NAME"
-            TITLE="Gwent Scorekeeper $VERSION ($GITHUB_REF_NAME)"
-            EXTRA="--prerelease"
-          fi
-          gh release create "$TAG" gwent-scorekeeper*.apk gwent-scorekeeper*.ipa $EXTRA \
+          gh release create "$TAG" gwent-scorekeeper*.apk gwent-scorekeeper*.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "$TITLE" \
