@@ -8,13 +8,16 @@ precision highp float;
 uniform vec2 uSize;
 uniform float uTime;
 uniform float uKind;
+uniform sampler2D uNoise;
 
 out vec4 fragColor;
 
+// Randomness comes from a 256×256 texture of random values instead of
+// arithmetic hashing: phone GPUs computed the hash with too little
+// precision, which showed as square blocks in the fog.
 float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  vec2 c = mod(floor(p), 256.0);
+  return texture(uNoise, (c + 0.5) / 256.0).r;
 }
 
 float noise(vec2 p) {
@@ -83,13 +86,19 @@ vec4 frost(vec2 q, float aspect) {
 }
 
 vec4 fog(vec2 q, float aspect) {
-  float t = uTime * 0.06;
-  float f1 = fbm(q * vec2(1.2, 1.6) + vec2(t * 3.0, t * 0.7));
-  float f2 = fbm(q * vec2(2.4, 2.8) - vec2(t * 4.5, -t));
-  float f3 = fbm(q * 5.0 + vec2(f1, f2) * 2.0 + vec2(t * 6.0, 0.0));
-  float d = smoothstep(0.32, 0.85, f1 * 0.55 + f2 * 0.3 + f3 * 0.35);
+  // Banks of fog rolling slowly along the row: a large, slowly churning
+  // body (domain-warped noise evolving in time), finer wisps drifting a bit
+  // faster, and more fog low in the row than at the top.
+  float t = uTime;
+  vec2 drift = vec2(t * 0.045, 0.0);
+  vec2 w1 = vec2(fbm(q * 0.9 + vec2(0.0, t * 0.03)), fbm(q * 0.9 + vec2(5.2, -t * 0.025)));
+  float body = fbm(q * vec2(0.7, 1.3) + w1 * 1.6 - drift);
+  vec2 w2 = vec2(fbm(q * 2.2 - vec2(t * 0.05, 0.0)), fbm(q * 2.2 + vec2(1.7, t * 0.04)));
+  float wisps = fbm(q * vec2(2.4, 3.6) + w2 * 1.2 - drift * 1.8);
+  float d = smoothstep(0.30, 0.85, body * 0.75 + wisps * 0.4);
+  d *= 0.65 + 0.35 * smoothstep(0.0, 1.0, q.y);
   float a = 0.12 + d * 0.62;
-  vec3 col = mix(vec3(0.55, 0.58, 0.62), vec3(0.88, 0.90, 0.92), d);
+  vec3 col = mix(vec3(0.52, 0.55, 0.58), vec3(0.86, 0.88, 0.90), d);
   return vec4(col * a, a);
 }
 

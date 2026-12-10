@@ -250,16 +250,13 @@ final fxAnimate = ValueNotifier<bool>(true);
 class _Clock extends ChangeNotifier {
   final int fps;
   _Clock(this.fps);
-  // One shared clock: every tick redraws the screen, so they shouldn't
-  // interleave.
-  static final weather = _Clock(15);
-  static final gems = weather;
+  static final weather = _Clock(30);
 
   final _sw = Stopwatch()..start();
   Timer? _timer;
 
-  /// Seconds, wrapping every 10 minutes to keep shader inputs small.
-  double get seconds => (_sw.elapsedMilliseconds / 1000) % 600;
+  /// Seconds, wrapping every 5 minutes to keep shader inputs small.
+  double get seconds => (_sw.elapsedMilliseconds / 1000) % 300;
 
   /// 0..1 over 12 s, for the painter fallbacks.
   double get value => (seconds % 12) / 12;
@@ -307,14 +304,24 @@ class WeatherFx extends StatefulWidget {
 
 class _WeatherFxState extends State<WeatherFx> {
   static Future<ui.FragmentProgram?>? _program;
+  static Future<ui.Image?>? _noise;
   ui.FragmentShader? _shader;
 
   @override
   void initState() {
     super.initState();
     _program ??= ui.FragmentProgram.fromAsset('shaders/weather.frag').then<ui.FragmentProgram?>((p) => p).catchError((_) => null);
-    _program!.then((p) {
-      if (mounted && p != null) setState(() => _shader = p.fragmentShader());
+    _noise ??= rootBundle
+        .load('assets/textures/noise.png')
+        .then((d) => ui.instantiateImageCodec(d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes)))
+        .then((c) => c.getNextFrame())
+        .then<ui.Image?>((f) => f.image)
+        .catchError((_) => null);
+    Future.wait([_program!, _noise!]).then((r) {
+      final p = r[0] as ui.FragmentProgram?, n = r[1] as ui.Image?;
+      if (mounted && p != null && n != null) {
+        setState(() => _shader = p.fragmentShader()..setImageSampler(0, n));
+      }
     });
   }
 
@@ -333,7 +340,14 @@ class _WeatherFxState extends State<WeatherFx> {
       child: RepaintBoundary(
         child: CustomPaint(
           painter: _shader != null
-              ? _ShaderPainter(_shader!, clock, kind)
+              ? _ShaderPainter(
+                  _shader!,
+                  clock,
+                  kind,
+                  // Render scale in physical pixels: rain needs sharp thin
+                  // streaks, fog and frost are soft and can be cheaper.
+                  MediaQuery.devicePixelRatioOf(context) * (kind == 2 ? 1.0 : (kind == 1 ? .5 : .75)),
+                )
               : switch (widget.row) {
                   'melee' => _FrostPainter(clock),
                   'ranged' => _FogPainter(clock),
@@ -350,14 +364,14 @@ class _ShaderPainter extends CustomPainter {
   final ui.FragmentShader shader;
   final _Clock t;
   final double kind;
-  _ShaderPainter(this.shader, this.t, this.kind) : super(repaint: t);
+  final double scale;
+  _ShaderPainter(this.shader, this.t, this.kind, this.scale) : super(repaint: t);
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Rendered at logical-pixel resolution (a third of the screen's pixels in
-    // each direction on most phones) and scaled up: the effects are soft, and
-    // this keeps them cheap.
-    final w = size.width.ceil(), h = size.height.ceil();
+    // Rendered into an image at [scale] pixels per logical pixel, then drawn
+    // over the row; the shader works in pixels of that image.
+    final w = (size.width * scale).ceil(), h = (size.height * scale).ceil();
     if (w <= 0 || h <= 0) return;
     shader
       ..setFloat(0, w.toDouble())
@@ -370,12 +384,12 @@ class _ShaderPainter extends CustomPainter {
     final img = pic.toImageSync(w, h);
     pic.dispose();
     canvas.drawImageRect(img, Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Offset.zero & size,
-        Paint()..filterQuality = FilterQuality.low);
+        Paint()..filterQuality = FilterQuality.medium);
     img.dispose();
   }
 
   @override
-  bool shouldRepaint(_ShaderPainter old) => old.shader != shader || old.kind != kind;
+  bool shouldRepaint(_ShaderPainter old) => old.shader != shader || old.kind != kind || old.scale != scale;
 }
 
 // Fallbacks when the shader is unavailable.
@@ -545,50 +559,46 @@ class _RainPainter extends CustomPainter {
   bool shouldRepaint(_RainPainter old) => false;
 }
 
-/// A life gem: a faceted ruby drawn by a fragment shader (shaders/gem.frag),
-/// slowly catching the light. [lit] false shows a lost, empty gem.
-class RubyGem extends StatefulWidget {
+/// A life gem: a faceted ruby rendered once by a fragment shader
+/// (shaders/gem.frag) into a cached image, so it costs nothing per frame.
+/// [lit] false shows a lost, empty gem.
+class RubyGem extends StatelessWidget {
   final bool lit;
   final double size;
   const RubyGem({super.key, required this.lit, this.size = 22});
-  @override
-  State<RubyGem> createState() => _RubyGemState();
-}
 
-class _RubyGemState extends State<RubyGem> {
   static Future<ui.FragmentProgram?>? _program;
-  ui.FragmentShader? _shader;
+  static final _cache = <String, Future<ui.Image?>>{};
 
-  @override
-  void initState() {
-    super.initState();
-    _program ??= ui.FragmentProgram.fromAsset('shaders/gem.frag').then<ui.FragmentProgram?>((p) => p).catchError((_) => null);
-    _program!.then((p) {
-      if (mounted && p != null) setState(() => _shader = p.fragmentShader());
-    });
-  }
+  static Future<ui.Image?> _render(bool lit, int px) => _cache['$lit/$px'] ??= () async {
+        _program ??= ui.FragmentProgram.fromAsset('shaders/gem.frag').then<ui.FragmentProgram?>((p) => p).catchError((_) => null);
+        final p = await _program;
+        if (p == null) return null;
+        final sh = p.fragmentShader()
+          ..setFloat(0, px.toDouble())
+          ..setFloat(1, px.toDouble())
+          // A moment when the light sits nicely on the upper facets.
+          ..setFloat(2, 1.6)
+          ..setFloat(3, lit ? 1 : 0);
+        final rec = ui.PictureRecorder();
+        Canvas(rec).drawRect(Rect.fromLTWH(0, 0, px.toDouble(), px.toDouble()), Paint()..shader = sh);
+        final pic = rec.endRecording();
+        final img = await pic.toImage(px, px);
+        pic.dispose();
+        sh.dispose();
+        return img;
+      }();
 
-  @override
-  void dispose() {
-    _shader?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.size;
-    if (_shader == null) {
-      // Fallback: a plain red diamond.
-      return SizedBox.square(
-        dimension: s,
+  Widget _fallback() => SizedBox.square(
+        dimension: size,
         child: Center(
           child: Transform.rotate(
             angle: pi / 4,
             child: Container(
-              width: s * .62,
-              height: s * .62,
+              width: size * .62,
+              height: size * .62,
               decoration: BoxDecoration(
-                color: widget.lit ? const Color(0xFFC0122C) : Colors.transparent,
+                color: lit ? const Color(0xFFC0122C) : Colors.transparent,
                 border: Border.all(color: G.gold, width: 2),
                 borderRadius: BorderRadius.circular(3),
               ),
@@ -596,34 +606,15 @@ class _RubyGemState extends State<RubyGem> {
           ),
         ),
       );
-    }
-    return RepaintBoundary(
-      child: CustomPaint(size: Size.square(s), painter: _GemPainter(
-            _shader!,
-            // Lost gems and "remove animations" don't need to move.
-            !widget.lit || MediaQuery.of(context).disableAnimations || !fxAnimate.value ? _Still.instance : _Clock.gems,
-            widget.lit,
-          )),
+
+  @override
+  Widget build(BuildContext context) {
+    final px = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
+    return FutureBuilder<ui.Image?>(
+      future: _render(lit, px),
+      builder: (context, snap) => snap.data == null
+          ? _fallback()
+          : RawImage(image: snap.data, width: size, height: size, filterQuality: FilterQuality.medium),
     );
   }
-}
-
-class _GemPainter extends CustomPainter {
-  final ui.FragmentShader shader;
-  final _Clock t;
-  final bool lit;
-  _GemPainter(this.shader, this.t, this.lit) : super(repaint: t);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    shader
-      ..setFloat(0, size.width)
-      ..setFloat(1, size.height)
-      ..setFloat(2, t.seconds)
-      ..setFloat(3, lit ? 1 : 0);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
-  }
-
-  @override
-  bool shouldRepaint(_GemPainter old) => old.lit != lit || old.shader != shader;
 }
