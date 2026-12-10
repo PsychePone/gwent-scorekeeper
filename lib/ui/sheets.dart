@@ -138,6 +138,9 @@ class AddCardPanelState extends State<AddCardPanel> {
     _lastStr = str;
     widget.submit(a);
     if (!editing) Prefs.pushRecent(a);
+    // Medic: right after it lands, pick the unit it brings back.
+    if (ab == 'medic' && !editing) await runMedic(context, s, fromSide);
+    if (!mounted) return;
     if (close) {
       Navigator.of(context).pop();
     } else {
@@ -926,6 +929,76 @@ class _HeroToggle extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       );
+}
+
+// ---------------- Medic ----------------
+
+/// After a Medic is played: lets the player revive a unit from [side]'s
+/// graveyard, and keeps going while the revived unit is itself a Medic.
+Future<void> runMedic(BuildContext context, GameSession s, int side) async {
+  for (var guard = 0; guard < 10; guard++) {
+    // A guest's own Add reaches the host first; give the state a moment.
+    if (s.isNet) await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!context.mounted) return;
+    final g = s.state;
+    final grave = g.sides[side].grave;
+    final units = [for (var i = 0; i < grave.length; i++) if (!grave[i].hero) i];
+    if (units.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t('medicEmpty'))));
+      return;
+    }
+    // Emhyr, Invader of the North: the revived unit is random.
+    final random = g.leaderActive('nf_invader');
+    final pick = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              abilityGlyph('medic', color: G.gold, size: 30),
+              const SizedBox(width: 10),
+              Expanded(child: Text(t('medicTitle'), style: G.display.copyWith(fontSize: 24))),
+            ]),
+            const SizedBox(height: 6),
+            Text(t('medicHelp'), style: const TextStyle(color: G.muted)),
+            const SizedBox(height: 14),
+            if (random)
+              FilledButton(onPressed: () => Navigator.pop(ctx, units.first), child: Text(t('reviveRandom')))
+            else
+              for (final i in units)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: G.wood,
+                    borderRadius: BorderRadius.circular(12),
+                    child: ListTile(
+                      onTap: () => Navigator.pop(ctx, i),
+                      leading: rowGlyph(grave[i].row, size: 30),
+                      title: Text(grave[i].name.isEmpty ? t('row.${grave[i].row}') : grave[i].name,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(grave[i].ability == 'none' ? '' : t('ab.${grave[i].ability}'),
+                          style: const TextStyle(color: G.muted)),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (grave[i].ability != 'none') abilityGlyph(grave[i].ability, size: 26),
+                        const SizedBox(width: 10),
+                        Text('${grave[i].str}', style: G.digits(24)),
+                      ]),
+                    ),
+                  ),
+                ),
+            const SizedBox(height: 4),
+            OutlinedButton(onPressed: () => Navigator.pop(ctx), child: Text(t('medicSkip'))),
+          ]),
+        ),
+      ),
+    );
+    if (pick == null) return;
+    final chain = !random && grave[pick].ability == 'medic';
+    s.act({'type': 'revive', 'side': side, 'i': pick}, actor: actorFor(s, side));
+    if (!chain) return;
+  }
 }
 
 // ---------------- Muster ----------------

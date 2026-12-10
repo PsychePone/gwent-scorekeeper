@@ -532,7 +532,14 @@ function drawUnit(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   <div class="lab">${esc(t('nameOpt'))}</div><input id="fName" maxlength="24" value="${esc(f.name)}">
   ${rc.length?`<div class="lab">${esc(t('recent'))}</div><div class="seg">${rc.map((r,i)=>`<button data-rec="${i}">${esc(r.name||t('card'))} ${r.str}${r.extra?' + '+r.extra.map(x=>x.s).join(','):''}${r.ab!=='none'?' · '+esc(t('ab.'+r.ab)):''}${r.hero?' ★':''}</button>`).join('')}</div>`:''}
   <div class="go">${f.edit?`<button class="sec" data-x>${esc(t('cancel'))}</button><button class="pri" data-save>${esc(t('save'))}</button>`:`<button class="sec" data-more>${esc(t('addMore'))}</button><button class="pri" data-ok>${esc(t('add'))}</button>`}</div>`,{k:'add'})}
-function finishAdd(after){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));if(after==='ok')close();else{form.name='';form.pulled=[];drawAdd()}}
+function finishAdd(after){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));
+  // Medic: right after it lands, pick the unit it brings back.
+  if(a.type==='add'&&a.ab==='medic'){setTimeout(()=>medicSheet(),250);return}
+  if(after==='ok')close();else{form.name='';form.pulled=[];drawAdd()}}
+function medicSheet(){const P=G.sides[MY()],units=P.grave.map((c,i)=>c.h?-1:i).filter(i=>i>=0);
+  if(!units.length){close();toast(t('medicEmpty'));return}
+  sheet(`<h2>${ic('ab.medic','fi')}${esc(t('medicTitle'))}</h2><p class="muted">${esc(t('medicHelp'))}</p><div class="gl" style="margin-top:12px">${units.map(i=>{const c=P.grave[i];return`<div><span>${esc(label(c))} · ${c.s}<br><span class="muted">${esc(t('row.'+c.r))}${tag(c)?' · '+esc(tag(c)):''}</span></span><button class="sec" data-medic="${i}">${esc(t('revive'))}</button></div>`}).join('')}</div>
+  <div class="go"><button class="sec" data-x>${esc(t('medicSkip'))}</button></div>`,{k:'medic'})}
 function formAction(){const f=form,opps=OPPS();const a={type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),side:f.ab==='spy'?(f.spy??opps[0]):MY(),row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()};
   if(f.ab==='summon')a.sum=f.sum;if(f.ab==='berserker'){a.ts=f.ts;a.ta=f.ta}
   if(!f.edit&&f.ab==='muster'&&f.pulled.length)a.extra=f.pulled.slice();return a}
@@ -583,6 +590,9 @@ $('pn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)re
   if(d.grp!=null){act({type:'group',id:+d.id,g:d.grp});return}
   if(d.rs){const[pi,r]=d.rs.split('|');act({type:'rowScorch',side:+pi,row:r});close();return}
   if(d.rev!=null){act({type:'revive',side:MY(),i:+d.rev});return}
+  if(d.medic!=null){const c=G.sides[MY()].grave[+d.medic];act({type:'revive',side:MY(),i:+d.medic});
+    // A revived Medic revives again.
+    if(c&&c.a==='medic')setTimeout(()=>medicSheet(),250);else close();return}
   if(d.rand){const P=G.sides[MY()],u=P.grave.map((c,i)=>c.h?-1:i).filter(i=>i>=0);if(u.length)act({type:'revive',side:MY(),i:u[Math.floor(Math.random()*u.length)]});return}
   if(d.use){act({type:'leader'});close();return}
   if(d.lw){act({type:'leader',k:d.lw});close();return}
