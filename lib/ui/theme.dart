@@ -18,12 +18,14 @@ class G {
   static const me = Color(0xFF5FB3B0);
   static const them = Color(0xFFD0614F);
 
-  static const display = TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700, color: ink, height: 1.05);
-  /// Strengths and scores: the bundled number font if there is one.
+  /// Titles: the bundled card font (assets/fonts/) if there is one, else serif.
+  static TextStyle get display =>
+      TextStyle(fontFamily: CardFont.family ?? 'serif', fontWeight: FontWeight.w700, color: ink, height: 1.05);
+  /// Strengths and scores.
   static TextStyle digits(double size, {Color? color}) => CardFont.family == null
       ? display.copyWith(fontSize: size, color: color)
       // The card font is narrow; set it a bit larger to keep the same weight.
-      : display.copyWith(fontFamily: CardFont.family, fontSize: size * 1.25, height: .9, color: color);
+      : display.copyWith(fontSize: size * 1.25, height: .9, color: color);
 
   static ThemeData theme() {
     final base = ThemeData(
