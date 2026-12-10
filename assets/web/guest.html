@@ -48,7 +48,8 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .sec{background:var(--wood);border-radius:10px;padding:0 16px}
 .muted{color:var(--mut);font-size:13px}
 .opt{display:block;width:100%;text-align:left;background:var(--wood);border:1px solid transparent;border-radius:10px;padding:10px 12px;margin-bottom:6px}
-.opt.on{border-color:var(--gold);background:var(--row)}.opt b{display:block}.opt span{font-size:12px;color:var(--mut)}
+.opt.on{border-color:var(--gold);background:var(--row)}.opt b{display:block}.opt .tx>span{font-size:12px;color:var(--mut)}
+.opt.it{display:flex;align-items:center;gap:12px}.opt .ti{width:46px;height:46px;flex:none;object-fit:contain}.opt .tx{display:block}
 /* join screen */
 #join{max-width:520px;margin:auto;padding:28px 20px}
 #join h1{font-size:36px;text-align:center;margin:8px 0 6px}
@@ -100,7 +101,7 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .card .n{font-size:10.5px;line-height:1.15;max-width:52px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .card .t{font-size:9.5px;font-weight:700;color:#6b4a12;max-width:52px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .wx{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px 0}
-.wx button{font-size:14px;padding:0 12px;border-radius:20px;background:var(--wood);border:1px solid transparent}
+.wx button{display:inline-flex;align-items:center;gap:6px;font-size:14px;padding:0 12px 0 6px;border-radius:20px;background:var(--wood);border:1px solid transparent}
 .wx button.on{background:var(--frost);border-color:var(--gold);font-weight:700}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--wood);display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:5}
 .bar button{flex:1;border-radius:10px;background:var(--row);font-weight:500;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -276,10 +277,13 @@ const FX=(()=>{const cv=document.createElement('canvas');const gl=cv.getContext(
 uniform vec2 uSize;
 uniform float uTime;
 uniform float uKind;
+uniform sampler2D uNoise;
+// Randomness comes from a 256×256 texture of random values instead of
+// arithmetic hashing: phone GPUs computed the hash with too little
+// precision, which showed as square blocks in the fog.
 float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  vec2 c = mod(floor(p), 256.0);
+  return texture2D(uNoise, (c + 0.5) / 256.0).r;
 }
 
 float noise(vec2 p) {
@@ -293,7 +297,7 @@ float noise(vec2 p) {
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 4; i++) {
     v += a * noise(p);
     p = p * 2.03 + vec2(17.1, 9.2);
     a *= 0.5;
@@ -348,13 +352,19 @@ vec4 frost(vec2 q, float aspect) {
 }
 
 vec4 fog(vec2 q, float aspect) {
-  float t = uTime * 0.06;
-  float f1 = fbm(q * vec2(1.2, 1.6) + vec2(t * 3.0, t * 0.7));
-  float f2 = fbm(q * vec2(2.4, 2.8) - vec2(t * 4.5, -t));
-  float f3 = fbm(q * 5.0 + vec2(f1, f2) * 2.0 + vec2(t * 6.0, 0.0));
-  float d = smoothstep(0.32, 0.85, f1 * 0.55 + f2 * 0.3 + f3 * 0.35);
+  // Banks of fog rolling slowly along the row: a large, slowly churning
+  // body (domain-warped noise evolving in time), finer wisps drifting a bit
+  // faster, and more fog low in the row than at the top.
+  float t = uTime;
+  vec2 drift = vec2(t * 0.045, 0.0);
+  vec2 w1 = vec2(fbm(q * 0.9 + vec2(0.0, t * 0.03)), fbm(q * 0.9 + vec2(5.2, -t * 0.025)));
+  float body = fbm(q * vec2(0.7, 1.3) + w1 * 1.6 - drift);
+  vec2 w2 = vec2(fbm(q * 2.2 - vec2(t * 0.05, 0.0)), fbm(q * 2.2 + vec2(1.7, t * 0.04)));
+  float wisps = fbm(q * vec2(2.4, 3.6) + w2 * 1.2 - drift * 1.8);
+  float d = smoothstep(0.30, 0.85, body * 0.75 + wisps * 0.4);
+  d *= 0.65 + 0.35 * smoothstep(0.0, 1.0, q.y);
   float a = 0.12 + d * 0.62;
-  vec3 col = mix(vec3(0.55, 0.58, 0.62), vec3(0.88, 0.90, 0.92), d);
+  vec3 col = mix(vec3(0.52, 0.55, 0.58), vec3(0.86, 0.88, 0.90), d);
   return vec4(col * a, a);
 }
 
@@ -422,13 +432,18 @@ void main() {
   if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return{ok:false};gl.useProgram(pr);
   const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  // Random values for the noise, as a texture (see shaders/weather.frag).
+  const nz=new Uint8Array(256*256*4);for(let i=0;i<nz.length;i++)nz[i]=(i%4===3)?255:(Math.random()*256)|0;
+  const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,nz);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.uniform1i(gl.getUniformLocation(pr,'uNoise'),0);
   const uS=gl.getUniformLocation(pr,'uSize'),uT=gl.getUniformLocation(pr,'uTime'),uK=gl.getUniformLocation(pr,'uKind');
   const still=matchMedia('(prefers-reduced-motion: reduce)').matches,t0=performance.now();
   let last=0;
   function frame(now){requestAnimationFrame(frame);if(now-last<33)return;last=now;const t=still?3:(performance.now()-t0)/1000;
     document.querySelectorAll('canvas.fx').forEach(c=>{const s=1,w=Math.round(c.clientWidth*s),h=Math.round(c.clientHeight*s);if(!w||!h)return;
       if(c.width!==w||c.height!==h){c.width=w;c.height=h}cv.width=w;cv.height=h;gl.viewport(0,0,w,h);
-      gl.uniform2f(uS,w,h);gl.uniform1f(uT,t);gl.uniform1f(uK,{melee:0,ranged:1,siege:2}[c.dataset.k]);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      gl.uniform2f(uS,w,h);gl.uniform1f(uT,t*(c.dataset.k==='siege'?.55:.35));gl.uniform1f(uK,{melee:0,ranged:1,siege:2}[c.dataset.k]);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       const x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(cv,0,0)})}
   requestAnimationFrame(frame);return{ok:true}})();
 buildEng();
@@ -445,7 +460,7 @@ function render(){if(!G)return;
   if(G.tour&&G.tour.picking){const tr=G.tour;
     top+=`<div class="banner"><h2 style="font-size:22px">${esc(t('pickTitle',[String(tr.game+1)]))}</h2>`+(tr.picks[ME]==null?`<p>${esc(t('pickFor',[G.seats[ME].name]))}</p><div class="seg">${FACS.filter(f=>!tr.won[ME].includes(f)&&!(ME===tr.last&&f===G.seats[ME].f)).map(f=>`<button class="pri" data-pick="${f}">${ic('f.'+f,'fi')}${esc(t('f.'+f))}</button>`).join('')}</div>`:`<p class="muted">${esc(t('waitPick',[G.seats.filter((x,i)=>tr.picks[i]==null).map(x=>x.name).join(', ')]))}</p>`)+`</div>`}
   $('board').innerHTML=top+OPPS().map(o=>plHTML(o)+[...ROWS].reverse().map(r=>rowHTML(o,r)).join('')).join('<div style="height:8px"></div>')
-    +`<div class="wx" data-wxtab="1">${(wx.storm?['storm']:[]).concat(['melee','ranged','siege'].filter(k=>wx[k]&&!(wx.storm&&k!=='melee'))).map(k=>`<button class="on" data-wxtab="1">${esc(t('wx.'+k))}</button>`).join('')||`<span class="muted">☀</span>`}</div>`
+    +`<div class="wx" data-wxtab="1">${(wx.storm?['storm']:[]).concat(['melee','ranged','siege'].filter(k=>wx[k]&&!(wx.storm&&k!=='melee'))).map(k=>`<button class="on" data-wxtab="1">${ic('wx.'+k)}${esc(t('wx.'+k))}</button>`).join('')||`<span class="muted">☀</span>`}</div>`
     +ROWS.map(r=>rowHTML(MY(),r)).join('')+plHTML(MY());
   $('rc').hidden=!!(ws&&ws.readyState===1);
   $('bAdd').textContent=t('playCard');$('bUndo').title=t('undo');
@@ -479,7 +494,7 @@ function addSheet(row,card){form=card?{edit:card.id,row:card.r,str:card.s,ab:car
   :{row,str:+store.get('lastStr','4'),ab:'none',hero:false,name:'',spy:null,sum:{...SUMMON.summonCow},ts:null,ta:null,pulled:[],prow:row};drawAdd()}
 const WXD=['melee','ranged','siege','storm','clear'];
 function tabsHTML(){return form.edit?'':`<div class="seg" style="margin:10px 0 4px">${[['tabUnit',0],['tabSpecial',1],['tabWeather',2]].map(([k,i])=>`<button data-tab="${i}" class="${(form.tab||0)===i?'on':''}" style="flex:1">${esc(t(k))}</button>`).join('')}</div>`}
-function tileHTML(attr,title,sub,on){return`<button class="opt${on?' on':''}" ${attr}><b>${esc(title)}${on?' · '+esc(t('activeTag')):''}</b><span>${esc(sub)}</span></button>`}
+function tileHTML(attr,title,sub,on,icon){const im=icon?ic(icon,'ti'):'';return`<button class="opt${on?' on':''}${im?' it':''}" ${attr}>${im}<span class="tx"><b>${esc(title)}${on?' · '+esc(t('activeTag')):''}</b><span>${esc(sub)}</span></span></button>`}
 function drawMuster(){const f=form,order=[f.row,...ROWS.filter(r=>r!==f.row)];
   sheet(`<h2>${esc(t('musterTitle'))}</h2><p class="muted">${esc(t('musterHelp'))}</p>`+order.map(r=>{const here=f.pulled.map((x,i)=>[x,i]).filter(([x])=>x.r===r);
     return`<div class="pl" style="margin:8px 0"><b>${esc(t('row.'+r))}</b>${here.length?` <span style="color:var(--gold)">${here.length} · Σ ${here.reduce((a,[x])=>a+x.s,0)}</span>`:''}
@@ -492,12 +507,12 @@ function drawAdd(){const f=form;
     if(f.pick){const units=[];ROWS.forEach(r=>rowValues(MY(),r).forEach(x=>{if(!x.c.h&&x.c.a!=='decoy')units.push(x)}));
       sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<p>${esc(t('decoyPick'))}</p><div class="seg">${units.map(x=>`<button data-decoy="${x.c.id}">${esc(label(x.c))} ${x.v}</button>`).join('')||`<span class="muted">${esc(t('noUnits'))}</span>`}</div>`,{k:'add'});return}
     sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div class="lab">${esc(t('onRow'))}</div><div class="grid g3">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${ic('row.'+r,'gi')}<span>${esc(t('row.'+r))}</span></button>`).join('')}</div><div style="height:10px"></div>`
-      +tileHTML('data-sp="horn"',t('ab.horn')+' · '+t('row.'+f.row),t('sp.horn'),P.horn[f.row])
-      +tileHTML('data-sc="1"',t('scorch'),t('sp.scorch'),false)
-      +tileHTML('data-pickdecoy="1"',t('ab.decoy'),t('sp.decoy'),false)
-      +tileHTML('data-sp="mardroeme"',t('ab.mardroeme')+' · '+t('row.'+f.row),t('sp.mardroeme'),P.mard&&P.mard[f.row]),{k:'add'});return}
+      +tileHTML('data-sp="horn"',t('ab.horn')+' · '+t('row.'+f.row),t('sp.horn'),P.horn[f.row],'ab.horn')
+      +tileHTML('data-sc="1"',t('scorch'),t('sp.scorch'),false,ICONS.has('sp.scorch')?'sp.scorch':'ab.scorch')
+      +tileHTML('data-pickdecoy="1"',t('ab.decoy'),t('sp.decoy'),false,'ab.decoy')
+      +tileHTML('data-sp="mardroeme"',t('ab.mardroeme')+' · '+t('row.'+f.row),t('sp.mardroeme'),P.mard&&P.mard[f.row],'ab.mardroeme'),{k:'add'});return}
   if(f.tab===2){const w=G.w,on={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};
-    sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div style="height:6px"></div>`+WXD.map(k=>tileHTML(`data-wxp="${k}"`,t('wx.'+k),t('wxd.'+k),on[k])).join(''),{k:'add'});return}
+    sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div style="height:6px"></div>`+WXD.map(k=>tileHTML(`data-wxp="${k}"`,t('wx.'+k),t('wxd.'+k),on[k],'wx.'+k)).join(''),{k:'add'});return}
   drawUnit()}
 function drawUnit(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   sheet(`<h2>${esc(t(f.edit?'editTitle':'playCard'))}</h2>${tabsHTML()}
