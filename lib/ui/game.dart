@@ -9,6 +9,7 @@ import '../net.dart';
 import '../prefs.dart';
 import 'card_icons.dart';
 import 'fx.dart';
+import 'room.dart' show showQrDialog;
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -156,14 +157,20 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           title: Text(_status, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700), maxLines: 2),
           leading: IconButton(icon: const Icon(Icons.close), onPressed: _leave, tooltip: t('leave')),
           actions: [
+            // The host can show the join QR again at any time, e.g. for a
+            // browser player who lost the page.
+            if (s.mode == SessionMode.host && s.server != null)
+              IconButton(icon: const Icon(Icons.qr_code_2), tooltip: t('qrShow'), onPressed: _showQr),
             PopupMenuButton<String>(
               onSelected: (v) {
+                if (v == 'qr') _showQr();
                 if (v == 'new') act({'type': 'newGame'}, actor: s.me);
                 if (v == 'help') showHelpSheet(context);
                 if (v == 'fx') setState(() => Prefs.fx = fxAnimate.value = !fxAnimate.value);
                 if (v == 'leave') _leave();
               },
               itemBuilder: (_) => [
+                if (s.mode == SessionMode.host && s.server != null) PopupMenuItem(value: 'qr', child: Text(t('qrShow'))),
                 PopupMenuItem(value: 'new', child: Text(t('newGameBtn'))),
                 PopupMenuItem(value: 'help', child: Text(t('menuHelp'))),
                 PopupMenuItem(value: 'fx', child: Text(fxAnimate.value ? t('fxOn') : t('fxOff'))),
@@ -252,6 +259,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           Expanded(child: Text(text)),
         ]),
       );
+
+  Future<void> _showQr() async {
+    final ip = await localIp();
+    final port = s.server?.port;
+    if (!mounted) return;
+    showQrDialog(context, ip == null || port == null ? null : 'http://$ip:$port/');
+  }
 
   bool _chooserOpen = false;
 

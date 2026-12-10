@@ -342,6 +342,7 @@ const _enStrings = <String, String>{
   'leaveNet': 'Leaving ends the game for everyone. A dropped connection does not — just reopen the app.',
   'oppLeader': 'Opponent leader',
   'qrInRoom': 'Show QR for a browser player',
+  'qrShow': 'Show the join QR code',
   // play-card panel
   'tabUnit': 'Unit',
   'tabSpecial': 'Special',
@@ -709,6 +710,7 @@ const _plStrings = <String, String>{
   'leaveNet': 'Wyjście kończy grę dla wszystkich. Zerwane połączenie nie — wystarczy wrócić do aplikacji.',
   'oppLeader': 'Dowódca przeciwnika',
   'qrInRoom': 'Pokaż QR dla gracza w przeglądarce',
+  'qrShow': 'Pokaż kod QR do dołączenia',
   'tabUnit': 'Jednostka',
   'tabSpecial': 'Specjalna',
   'tabWeather': 'Pogoda',
