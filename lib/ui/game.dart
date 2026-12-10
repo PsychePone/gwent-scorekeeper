@@ -466,10 +466,11 @@ class _PlayerBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              SizedBox(
-                width: 64,
-                child: Text('${g.total(side)}',
-                    textAlign: TextAlign.right, style: G.digits(42, color: mine ? G.me : G.them)),
+              // Starts at the panel's left edge, in line with the leader chip
+              // below; a minimum width keeps the name steady from 0 to 99.
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44),
+                child: Text('${g.total(side)}', style: G.digits(42, color: mine ? G.me : G.them)),
               ),
               const SizedBox(width: 12),
               Expanded(
