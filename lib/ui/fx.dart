@@ -376,7 +376,8 @@ class _ShaderPainter extends CustomPainter {
     shader
       ..setFloat(0, w.toDouble())
       ..setFloat(1, h.toDouble())
-      ..setFloat(2, t.seconds)
+      // Everything drifts slowly; rain falls a little faster than the rest.
+      ..setFloat(2, t.seconds * (kind == 2 ? .55 : .35))
       ..setFloat(3, kind);
     final rec = ui.PictureRecorder();
     Canvas(rec).drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..shader = shader);
