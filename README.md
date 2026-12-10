@@ -25,7 +25,7 @@ The interface is in Polish when the phone's language is Polish, and in English o
 
 ## Card icons and copyright
 
-The row, ability, weather and faction icons in `assets/card_icons/` are artwork from The Witcher 3: Wild Hunt and the Gwent card game. They are the property of CD PROJEKT S.A. (CD PROJEKT RED). This is a free, non-commercial fan project, not affiliated with or endorsed by CD PROJEKT. The icons are included for personal use only and will be removed on request. Gwent, The Witcher and related marks are trademarks of CD PROJEKT S.A.
+The row, ability, weather and faction icons in `assets/card_icons/` are artwork from The Witcher 3: Wild Hunt and the Gwent card game, and the GWENT font in `assets/fonts/` is by CD PROJEKT RED and Nicolai Gogoll. They are the property of CD PROJEKT S.A. (CD PROJEKT RED). This is a free, non-commercial fan project, not affiliated with or endorsed by CD PROJEKT. The icons and the font are included for personal use only and will be removed on request. Gwent, The Witcher and related marks are trademarks of CD PROJEKT S.A.
 
 ## Install
 
