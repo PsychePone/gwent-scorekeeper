@@ -419,7 +419,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         active: sd.horn[row]!,
         onTap: () => _special('horn'),
       ),
-      _tile(icon: abilityGlyph('scorch', size: 24, color: G.cardInk), title: t('scorch'), sub: t('sp.scorch'), onTap: () => _table({'type': 'scorch'})),
+      _tile(icon: specialScorchGlyph(size: 24, color: G.cardInk), title: t('scorch'), sub: t('sp.scorch'), onTap: () => _table({'type': 'scorch'})),
       _tile(icon: abilityGlyph('decoy', size: 24, color: G.cardInk), title: t('ab.decoy'), sub: t('sp.decoy'), onTap: () => setState(() => picking = true)),
       _tile(
         icon: abilityGlyph('mardroeme', size: 24, color: G.cardInk),

@@ -28,7 +28,9 @@ class CardIcons {
     'ab.medic': ['medic'],
     'ab.morale': ['morale'],
     'ab.muster': ['muster'],
-    'ab.scorch': ['scorch'],
+    // Unit ability (horned skull) vs. the Scorch special card (plain skull).
+    'ab.scorch': ['scorch_unit', 'row_scorch', 'scorch_close', 'scorch_ranged', 'scorch_siege', 'scorch'],
+    'sp.scorch': ['scorch_special', 'scorch_card', 'scorch'],
     'ab.spy': ['spy'],
     'ab.summon': ['summon', 'avenger'],
     'ab.decoy': ['decoy'],
@@ -64,6 +66,7 @@ class CardIcons {
             if (e.key == 'wx.siege' || e.key == 'row.siege') return name.contains(kw) && !name.contains('skellige');
             if (e.key == 'f.sk') return name.contains('deck_skellige') || (name.contains(kw) && name.contains('deck'));
             if (e.key == 'row.ranged') return name.contains(kw) && !name.contains('close-ranged');
+            if (e.key == 'sp.scorch' && kw == 'scorch') return name.contains(kw) && !_unitScorch.any(name.contains);
             return name.contains(kw);
           }).firstOrNull;
           if (hit != null) {
@@ -74,6 +77,8 @@ class CardIcons {
       }
     } catch (_) {}
   }
+
+  static const _unitScorch = ['scorch_unit', 'row_scorch', 'scorch_close', 'scorch_ranged', 'scorch_siege'];
 
   static String? path(String key) => _paths[key];
 
@@ -91,4 +96,9 @@ Widget rowGlyph(String row, {double size = 18, Color? color}) => _glyph('row.$ro
 Widget abilityGlyph(String ability, {double size = 18, Color? color}) =>
     _glyph('ab.$ability', abilityIcon(ability), size, color);
 Widget weatherGlyph(String k, {double size = 18, Color? color}) => _glyph('wx.$k', weatherIcon(k), size, color);
+/// The Scorch special card; falls back to the unit Scorch icon.
+Widget specialScorchGlyph({double size = 18, Color? color}) => CardIcons.path('sp.scorch') != null
+    ? _glyph('sp.scorch', Icons.dangerous_outlined, size, color)
+    : _glyph('ab.scorch', Icons.dangerous_outlined, size, color);
+
 Widget heroGlyph({double size = 18, Color? color}) => _glyph('hero', heroIcon, size, color);

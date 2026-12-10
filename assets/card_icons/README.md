@@ -21,7 +21,8 @@ named like `Tw3_gwent_close_combat.webp` works as-is:
 | Medic | `medic` |
 | Morale Boost | `morale` |
 | Muster | `muster` |
-| Scorch | `scorch` |
+| Scorch, unit ability (horned skull, row scorch at 10+) | `scorch_unit`, `row_scorch` or `scorch_close` / `scorch_ranged` / `scorch_siege`; falls back to `scorch` |
+| Scorch, special card (plain skull) | `scorch_special` or `scorch_card`, else a `scorch` file without the unit keywords |
 | Spy | `spy` |
 | Summon | `summon` or `avenger` |
 | Decoy | `decoy` |
