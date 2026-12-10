@@ -70,8 +70,8 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   /// Bottom side: this device's player. Top: the opponent.
-  int get bottom => s.me;
-  int get top => 1 - s.me;
+  int get bottom => g.sideOf(s.me);
+  int get top => 1 - bottom;
 
   void act(Map<String, dynamic> a, {int? actor}) => s.act(a, actor: actor);
 
@@ -91,11 +91,11 @@ class _GameScreenState extends State<GameScreen> {
 
   String get _status {
     if (g.over != null) return tm(g.over!);
-    if (g.choosing != null) return t('waitChooser', [g.p[g.choosing!].name]);
-    if (!g.rules.turns) return t('round', ['${g.round}']);
+    if (g.choosing != null) return t('waitChooser', [g.seats[g.choosing!].name]);
+    if (!g.rules.enforcedTurns) return t('round', ['${g.round}']);
     final turnText = s.isNet
-        ? (g.turn == s.me ? t('yourTurn') : t('theirTurn', [g.p[g.turn].name]))
-        : t('theirTurn', [g.p[g.turn].name]);
+        ? (g.turn == s.me ? t('yourTurn') : t('theirTurn', [g.seats[g.turn].name]))
+        : t('theirTurn', [g.seats[g.turn].name]);
     return '${t('round', ['${g.round}'])} · $turnText';
   }
 
@@ -158,14 +158,14 @@ class _GameScreenState extends State<GameScreen> {
       decoration: BoxDecoration(color: G.row, borderRadius: BorderRadius.circular(10), border: Border.all(color: G.gold)),
       child: mine
           ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${g.p[c].name}: ${t('chooseStarter')}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('${g.seats[c].name}: ${t('chooseStarter')}', style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Wrap(spacing: 8, children: [
-                for (var i = 0; i < 2; i++)
-                  FilledButton(onPressed: () => act({'type': 'starter', 'who': i}, actor: c), child: Text(g.p[i].name)),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (var i = 0; i < g.seats.length; i++)
+                  FilledButton(onPressed: () => act({'type': 'starter', 'who': i}, actor: c), child: Text(g.seats[i].name)),
               ]),
             ])
-          : Text(t('waitChooser', [g.p[c].name])),
+          : Text(t('waitChooser', [g.seats[c].name])),
     );
   }
 
@@ -200,7 +200,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _actions() {
-    final turns = g.rules.turns;
+    final turns = g.rules.enforcedTurns;
     Widget btn(String label, VoidCallback onTap, {bool primary = false}) => Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -245,8 +245,11 @@ class _GameScreenState extends State<GameScreen> {
   /// Sends an add/edit action; in local mode the actor is whoever played it
   /// (a spy lands on the other player's side).
   void submit(Map<String, dynamic> a) {
-    final pi = a['pi'] as int;
-    act(a, actor: s.isNet ? s.me : (a['ab'] == 'spy' ? 1 - pi : pi));
+    final side = a['side'] as int;
+    // Local play: the card is played by a player of that side, or by the
+    // other side for a spy.
+    final playedFrom = a['ab'] == 'spy' ? 1 - side : side;
+    act(a, actor: s.isNet ? s.me : g.seatsOn(playedFrom).first);
   }
 
   void openCard(int pi, String row, CardValue cv) => showCardSheet(context, session: s, pi: pi, row: row, cardId: cv.card.id, submit: submit);
@@ -262,9 +265,11 @@ class _PlayerBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = screen.g;
-    final p = g.p[pi];
+    final side = g.sides[pi];
+    final seats = g.seatsOn(pi);
+    final passed = seats.every((i) => g.seats[i].passed);
     final mine = pi == screen.bottom;
-    final active = g.rules.turns && g.turn == pi && g.over == null;
+    final active = g.rules.enforcedTurns && g.sideOf(g.turn) == pi && g.over == null;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       decoration: BoxDecoration(
@@ -282,15 +287,15 @@ class _PlayerBar extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            Text(g.sideName(pi), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             Text(
-              '${t('f.${p.faction}')}${p.passed ? ' · ${t('passedTag')}' : ''}',
-              style: TextStyle(color: p.passed ? G.gold : G.muted, fontSize: 13),
+              '${seats.map((i) => t('f.${g.seats[i].faction}')).join(' & ')}${passed ? ' · ${t('passedTag')}' : ''}',
+              style: TextStyle(color: passed ? G.gold : G.muted, fontSize: 13),
             ),
           ]),
         ),
         Semantics(
-          label: t('gems', ['${p.gems}']),
+          label: t('gems', ['${side.gems}']),
           child: Row(children: [
             for (var i = 0; i < 2; i++)
               Padding(
@@ -301,7 +306,7 @@ class _PlayerBar extends StatelessWidget {
                     width: 14,
                     height: 14,
                     decoration: BoxDecoration(
-                      color: i < p.gems ? G.gold : Colors.transparent,
+                      color: i < side.gems ? G.gold : Colors.transparent,
                       border: Border.all(color: G.gold, width: 2),
                       borderRadius: BorderRadius.circular(3),
                     ),
@@ -314,7 +319,7 @@ class _PlayerBar extends StatelessWidget {
         TextButton(
           onPressed: () => screen.openGrave(pi),
           style: TextButton.styleFrom(foregroundColor: G.ink, minimumSize: const Size(44, 44)),
-          child: Text(t('graveyard', ['${p.grave.length}']), style: const TextStyle(fontSize: 13)),
+          child: Text(t('graveyard', ['${side.grave.length}']), style: const TextStyle(fontSize: 13)),
         ),
       ]),
     );
@@ -334,7 +339,7 @@ class _RowView extends StatelessWidget {
     final values = g.rowValues(pi, row);
     final sum = values.fold(0, (a, x) => a + x.value);
     final weather = g.weather[row]!;
-    final horn = g.p[pi].horn[row]!;
+    final horn = g.sides[pi].horn[row]!;
     final editable = s.canEdit(pi);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
@@ -363,7 +368,7 @@ class _RowView extends StatelessWidget {
                       height: 30,
                       child: TextButton(
                         onPressed: editable
-                            ? () => screen.act({'type': 'horn', 'pi': pi, 'row': row}, actor: pi)
+                            ? () => screen.act({'type': 'horn', 'side': pi, 'row': row}, actor: g.seatsOn(pi).first)
                             : null,
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 8),

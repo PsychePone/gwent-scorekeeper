@@ -143,8 +143,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         ? switch (Prefs.firstStarter) { 'me' => 0, 'opp' => 1, _ => Random().nextInt(2) }
         : switch (inv.first) { 'me' => 1, 'opp' => 0, _ => Random().nextInt(2) };
     final state = GameState.create(
-      GPlayer(Prefs.nickname, Prefs.faction),
-      GPlayer(inv.name, inv.faction),
+      [Seat(Prefs.nickname, Prefs.faction), Seat(inv.name, inv.faction)],
       rules,
       starter: starter,
     );

@@ -39,8 +39,7 @@ class _SetupScreenState extends State<SetupScreen> {
       _ => Random().nextInt(2),
     };
     final state = GameState.create(
-      GPlayer(nick, Prefs.faction),
-      GPlayer(opp, Prefs.oppFaction),
+      [Seat(nick, Prefs.faction), Seat(opp, Prefs.oppFaction)],
       MatchRules(turns: Prefs.turns, nextRule: Prefs.nextRule),
       starter: starter,
     );

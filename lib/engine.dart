@@ -1,10 +1,17 @@
 // Game engine: state model, scoring (Gwent rules from The Witcher 3 /
-// the physical edition) and player actions. Pure Dart, no Flutter imports,
-// so it can be unit tested and run identically on host and guest.
+// the physical edition) and player actions for every game mode.
+// Pure Dart, no Flutter imports, so it can be unit tested and run
+// identically on host and guest.
+//
+// Model: a SEAT is a player (name, faction, passed). A SIDE is one half of
+// the table (rows, horn, graveyard, gems, points). In duel, solo and
+// tournament there are 2 seats on 2 sides; in team play 4 seats share
+// 2 sides (A1, B1, A2, B2 → seat i sits on side i % 2); in free-for-all
+// every seat has its own side.
 //
 // Human-readable output is never built here. Messages are emitted as
 // [Msg] lists: a translation key followed by its arguments. The UI layer
-// translates them (see i18n.dart), so two devices with different system
+// translates them (see i18n.dart), so devices with different system
 // languages can share one game.
 import 'dart:convert';
 import 'dart:math';
@@ -15,7 +22,10 @@ const rowKeys = ['melee', 'ranged', 'siege'];
 const abilityKeys = ['none', 'bond', 'morale', 'horn', 'spy', 'medic', 'muster', 'agile', 'scorch'];
 const factionKeys = ['nr', 'nf', 'st', 'mo', 'sk'];
 
-/// Who starts round 2 and 3.
+/// Game modes. `tournament` is a duel wrapped in a best-of-3 match.
+const modeKeys = ['duel', 'tournament', 'team', 'ffa', 'solo'];
+
+/// Who starts round 2 onwards in duel-style modes. The manual: the winner.
 const nextRoundRules = ['winner', 'loser', 'alternate'];
 
 class GCard {
@@ -29,7 +39,7 @@ class GCard {
   /// Manual Tight Bond group (A/B/C). Null = group by base strength.
   String? group;
 
-  /// Player index who played the card (spies sit on the other side).
+  /// Seat that played the card (spies sit on another side).
   int owner;
 
   GCard({
@@ -66,39 +76,55 @@ class GCard {
       );
 }
 
-class GPlayer {
+class Seat {
   String name;
   String faction;
-  int gems = 2;
+  int side;
   bool passed = false;
+
+  /// Solo mode: the virtual opponent, driven from this device.
+  bool bot;
+
+  Seat(this.name, this.faction, {this.side = 0, this.bot = false});
+
+  Map<String, dynamic> toJson() => {'name': name, 'f': faction, 'side': side, 'passed': passed, if (bot) 'bot': true};
+
+  factory Seat.fromJson(Map<String, dynamic> j) =>
+      Seat(j['name'] as String, j['f'] as String, side: j['side'] as int, bot: (j['bot'] ?? false) as bool)
+        ..passed = (j['passed'] ?? false) as bool;
+}
+
+class Side {
   Map<String, List<GCard>> rows = {for (final r in rowKeys) r: <GCard>[]};
   Map<String, bool> horn = {for (final r in rowKeys) r: false};
   List<GCard> grave = [];
+  int gems = 2;
 
-  GPlayer(this.name, this.faction);
+  /// Free-for-all score (opponents beaten, summed over rounds).
+  int points = 0;
+
+  Side();
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'f': faction,
-        'gems': gems,
-        'passed': passed,
         'rows': {for (final r in rowKeys) r: rows[r]!.map((c) => c.toJson()).toList()},
         'horn': horn,
         'grave': grave.map((c) => c.toJson()).toList(),
+        'gems': gems,
+        'pts': points,
       };
 
-  factory GPlayer.fromJson(Map<String, dynamic> j) {
-    final p = GPlayer(j['name'] as String, j['f'] as String)
-      ..gems = j['gems'] as int
-      ..passed = (j['passed'] ?? false) as bool;
+  factory Side.fromJson(Map<String, dynamic> j) {
+    final s = Side()
+      ..gems = (j['gems'] ?? 2) as int
+      ..points = (j['pts'] ?? 0) as int;
     final rj = j['rows'] as Map<String, dynamic>;
     final hj = j['horn'] as Map<String, dynamic>;
     for (final r in rowKeys) {
-      p.rows[r] = (rj[r] as List).map((e) => GCard.fromJson(e as Map<String, dynamic>)).toList();
-      p.horn[r] = (hj[r] ?? false) as bool;
+      s.rows[r] = (rj[r] as List).map((e) => GCard.fromJson(e as Map<String, dynamic>)).toList();
+      s.horn[r] = (hj[r] ?? false) as bool;
     }
-    p.grave = (j['grave'] as List).map((e) => GCard.fromJson(e as Map<String, dynamic>)).toList();
-    return p;
+    s.grave = (j['grave'] as List).map((e) => GCard.fromJson(e as Map<String, dynamic>)).toList();
+    return s;
   }
 
   Iterable<GCard> get units => rowKeys.expand((r) => rows[r]!);
@@ -106,12 +132,67 @@ class GPlayer {
 
 /// Match settings chosen on the setup screen.
 class MatchRules {
+  String mode;
   bool turns;
   String nextRule;
-  MatchRules({this.turns = false, this.nextRule = 'winner'});
-  Map<String, dynamic> toJson() => {'turns': turns, 'next': nextRule};
-  factory MatchRules.fromJson(Map<String, dynamic> j) =>
-      MatchRules(turns: (j['turns'] ?? false) as bool, nextRule: (j['next'] ?? 'winner') as String);
+
+  /// Solo "Leaders" variant: reveal an opponent leader when you lead.
+  bool soloLeaders;
+
+  MatchRules({this.mode = 'duel', this.turns = false, this.nextRule = 'winner', this.soloLeaders = false});
+
+  Map<String, dynamic> toJson() => {'mode': mode, 'turns': turns, 'next': nextRule, if (soloLeaders) 'leaders': true};
+
+  factory MatchRules.fromJson(Map<String, dynamic> j) => MatchRules(
+        mode: (j['mode'] ?? 'duel') as String,
+        turns: (j['turns'] ?? false) as bool,
+        nextRule: (j['next'] ?? 'winner') as String,
+        soloLeaders: (j['leaders'] ?? false) as bool,
+      );
+
+  /// Team, free-for-all and solo always run with enforced turns.
+  bool get enforcedTurns => turns || mode == 'team' || mode == 'ffa' || mode == 'solo';
+}
+
+/// Tournament progress: best of 3 games; a faction that won is locked for
+/// its player, and the winner of a game must switch faction.
+class Tournament {
+  List<int> wins = [0, 0];
+  List<List<String>> wonWith = [[], []];
+  int game = 1;
+
+  /// Seat index of the last game's winner, -1 if none yet or a draw.
+  int lastWinner = -1;
+
+  /// Factions picked for the next game (null = not picked yet).
+  List<String?> picks = [null, null];
+  bool picking = false;
+
+  Tournament();
+
+  Map<String, dynamic> toJson() => {
+        'wins': wins,
+        'won': wonWith,
+        'game': game,
+        'last': lastWinner,
+        'picks': picks,
+        'picking': picking,
+      };
+
+  factory Tournament.fromJson(Map<String, dynamic> j) => Tournament()
+    ..wins = (j['wins'] as List).cast<int>()
+    ..wonWith = (j['won'] as List).map((e) => (e as List).cast<String>()).toList()
+    ..game = j['game'] as int
+    ..lastWinner = j['last'] as int
+    ..picks = (j['picks'] as List).cast<String?>()
+    ..picking = (j['picking'] ?? false) as bool;
+
+  /// Factions [seat] may pick for the next game.
+  List<String> allowed(int seat, String current) => factionKeys.where((f) {
+        if (wonWith[seat].contains(f)) return false;
+        if (seat == lastWinner && f == current) return false;
+        return true;
+      }).toList();
 }
 
 class CardValue {
@@ -121,7 +202,8 @@ class CardValue {
 }
 
 class GameState {
-  List<GPlayer> p;
+  List<Seat> seats;
+  List<Side> sides;
   Map<String, bool> weather = {for (final r in rowKeys) r: false};
   int round = 1;
   MatchRules rules;
@@ -132,26 +214,73 @@ class GameState {
   /// Final result, or null while the game is running.
   Msg? over;
 
-  /// Player who must pick the starting player (Scoia'tael perk), or null.
+  /// Seat that must pick the starting seat (Scoia'tael perk), or null.
   int? choosing;
+
+  /// Tournament progress (tournament mode only).
+  Tournament? tour;
+
+  /// Solo: extra cards the virtual opponent plays in its first turn
+  /// (a Northern Realms opponent won the last round).
+  int botExtra = 0;
+
+  /// Points gained per side in the last free-for-all round.
+  List<int> lastGain = [];
 
   /// Latest event, shown as a toast. [msgSeq] changes on every new event.
   List<Msg> msg = [];
   int msgSeq = 0;
 
-  GameState(this.p, this.rules);
+  GameState(this.seats, this.sides, this.rules);
 
-  factory GameState.create(GPlayer a, GPlayer b, MatchRules rules, {int starter = 0}) {
-    final s = GameState([a, b], rules)
-      ..starter = starter
-      ..turn = starter;
-    final st = [a.faction == 'st', b.faction == 'st'];
-    if (st[0] != st[1]) s.choosing = st[0] ? 0 : 1;
+  /// Builds a new game. Seats are in turn order; for team play pass them
+  /// as A1, B1, A2, B2.
+  factory GameState.create(List<Seat> seats, MatchRules rules, {int starter = 0, Random? rnd}) {
+    rnd ??= Random();
+    final n = rules.mode == 'ffa' ? seats.length : 2;
+    for (var i = 0; i < seats.length; i++) {
+      seats[i].side = i % n;
+    }
+    final s = GameState(seats, [for (var i = 0; i < n; i++) Side()], rules);
+    if (rules.mode == 'tournament') s.tour = Tournament();
+    s.starter = s.turn = rules.mode == 'solo' ? 1 : starter;
+    s._setupChooser(rnd);
     return s;
   }
 
+  bool get isFfa => rules.mode == 'ffa';
+  bool get isSolo => rules.mode == 'solo';
+  bool get isTeam => rules.mode == 'team';
+
+  /// Points needed to win free-for-all: players + 1.
+  int get ffaTarget => seats.length + 1;
+
+  List<int> seatsOn(int side) => [for (var i = 0; i < seats.length; i++) if (seats[i].side == side) i];
+  int sideOf(int seat) => seats[seat].side;
+  bool sideHas(int side, String faction) => seatsOn(side).any((i) => seats[i].faction == faction);
+
+  /// Display name of a side: the seat name, or "A & B" for a team.
+  String sideName(int side) => seatsOn(side).map((i) => seats[i].name).join(' & ');
+
+  void _setupChooser(Random rnd) {
+    choosing = null;
+    final st = [for (var i = 0; i < seats.length; i++) if (seats[i].faction == 'st' && !seats[i].bot) i];
+    if (st.isEmpty) return;
+    if (isSolo) {
+      // Solo: playing Scoia'tael makes you first in round 1.
+      starter = turn = 0;
+      return;
+    }
+    // Team play: Scoia'tael in both teams means a coin toss picks who chooses.
+    // Free-for-all: with several Scoia'tael players one is drawn at random.
+    choosing = st[rnd.nextInt(st.length)];
+  }
+
+  // ---------- JSON ----------
+
   Map<String, dynamic> toJson() => {
-        'p': p.map((e) => e.toJson()).toList(),
+        'seats': seats.map((e) => e.toJson()).toList(),
+        'sides': sides.map((e) => e.toJson()).toList(),
         'w': weather,
         'round': round,
         'over': over,
@@ -160,13 +289,17 @@ class GameState {
         'starter': starter,
         'choosing': choosing,
         'nextId': nextId,
+        if (tour != null) 'tour': tour!.toJson(),
+        if (botExtra > 0) 'botExtra': botExtra,
+        if (lastGain.isNotEmpty) 'gain': lastGain,
         'msg': msg,
         'msgSeq': msgSeq,
       };
 
   factory GameState.fromJson(Map<String, dynamic> j) {
     final s = GameState(
-      (j['p'] as List).map((e) => GPlayer.fromJson(e as Map<String, dynamic>)).toList(),
+      (j['seats'] as List).map((e) => Seat.fromJson(e as Map<String, dynamic>)).toList(),
+      (j['sides'] as List).map((e) => Side.fromJson(e as Map<String, dynamic>)).toList(),
       MatchRules.fromJson(j['rules'] as Map<String, dynamic>),
     );
     final w = j['w'] as Map<String, dynamic>;
@@ -180,6 +313,9 @@ class GameState {
       ..starter = j['starter'] as int
       ..choosing = j['choosing'] as int?
       ..nextId = j['nextId'] as int
+      ..tour = j['tour'] == null ? null : Tournament.fromJson(j['tour'] as Map<String, dynamic>)
+      ..botExtra = (j['botExtra'] ?? 0) as int
+      ..lastGain = ((j['gain'] ?? []) as List).cast<int>()
       ..msg = ((j['msg'] ?? []) as List).map((e) => (e as List).cast<String>()).toList()
       ..msgSeq = (j['msgSeq'] ?? 0) as int;
     return s;
@@ -198,9 +334,9 @@ class GameState {
   ///
   /// Tight Bond cards pair automatically when they share a row and base
   /// strength (identical bond cards always do), unless a manual group is set.
-  List<CardValue> rowValues(int pi, String r) {
-    final pl = p[pi];
-    final cs = pl.rows[r]!;
+  List<CardValue> rowValues(int side, String r) {
+    final sd = sides[side];
+    final cs = sd.rows[r]!;
     final morale = cs.where((c) => c.ability == 'morale').toList();
     return cs.map((c) {
       if (c.hero) return CardValue(c, c.str);
@@ -210,13 +346,13 @@ class GameState {
       }
       v += morale.where((m) => !identical(m, c)).length;
       // A horn unit (e.g. Dandelion) doubles its row but not itself.
-      if (pl.horn[r]! || cs.any((x) => x.ability == 'horn' && !identical(x, c))) v *= 2;
+      if (sd.horn[r]! || cs.any((x) => x.ability == 'horn' && !identical(x, c))) v *= 2;
       return CardValue(c, v);
     }).toList();
   }
 
-  int rowSum(int pi, String r) => rowValues(pi, r).fold(0, (a, x) => a + x.value);
-  int total(int pi) => rowKeys.fold(0, (a, r) => a + rowSum(pi, r));
+  int rowSum(int side, String r) => rowValues(side, r).fold(0, (a, x) => a + x.value);
+  int total(int side) => rowKeys.fold(0, (a, r) => a + rowSum(side, r));
 
   // ---------- Helpers ----------
 
@@ -226,30 +362,31 @@ class GameState {
   }
 
   (int, String, GCard)? _find(int id) {
-    for (var pi = 0; pi < 2; pi++) {
+    for (var sd = 0; sd < sides.length; sd++) {
       for (final r in rowKeys) {
-        for (final c in p[pi].rows[r]!) {
-          if (c.id == id) return (pi, r, c);
+        for (final c in sides[sd].rows[r]!) {
+          if (c.id == id) return (sd, r, c);
         }
       }
     }
     return null;
   }
 
+  /// Destroyed cards go to the graveyard of the side that owns them.
   void _burn(Iterable<(int, String, GCard)> list) {
-    for (final (pi, r, c) in list.toList()) {
-      p[pi].rows[r]!.remove(c);
-      p[c.owner].grave.add(c);
+    for (final (sd, r, c) in list.toList()) {
+      sides[sd].rows[r]!.remove(c);
+      sides[sideOf(c.owner)].grave.add(c);
     }
   }
 
   /// Scorch: destroys the strongest non-hero unit(s) on the whole board.
   Msg _scorch() {
     final all = <(int, String, GCard, int)>[
-      for (var pi = 0; pi < 2; pi++)
+      for (var sd = 0; sd < sides.length; sd++)
         for (final r in rowKeys)
-          for (final cv in rowValues(pi, r))
-            if (!cv.card.hero) (pi, r, cv.card, cv.value),
+          for (final cv in rowValues(sd, r))
+            if (!cv.card.hero) (sd, r, cv.card, cv.value),
     ];
     final m = all.fold(0, (a, x) => max(a, x.$4));
     if (m <= 0) return ['scorchNone'];
@@ -259,34 +396,49 @@ class GameState {
   }
 
   /// Row scorch (e.g. Villentretenmerth): only if the row totals 10 or more.
-  Msg _rowScorch(int pi, String r) {
-    final sum = rowSum(pi, r);
-    if (sum < 10) return ['rowScorchLow', 'row.$r', p[pi].name, '$sum'];
-    final units = rowValues(pi, r).where((x) => !x.card.hero).toList();
+  Msg _rowScorch(int side, String r) {
+    final sum = rowSum(side, r);
+    if (sum < 10) return ['rowScorchLow', 'row.$r', sideName(side), '$sum'];
+    final units = rowValues(side, r).where((x) => !x.card.hero).toList();
     final m = units.fold(0, (a, x) => max(a, x.value));
     if (m <= 0) return ['scorchNone'];
-    _burn(units.where((x) => x.value == m).map((x) => (pi, r, x.card)));
-    return ['rowScorchHit', p[pi].name, '$m'];
+    _burn(units.where((x) => x.value == m).map((x) => (side, r, x.card)));
+    return ['rowScorchHit', sideName(side), '$m'];
   }
+
+  /// Next seat after [from] in turn order that has not passed, or null.
+  int? _nextActive(int from) {
+    for (var k = 1; k <= seats.length; k++) {
+      final i = (from + k) % seats.length;
+      if (!seats[i].passed) return i;
+    }
+    return null;
+  }
+
+  int _otherSide(int side) => sides.length == 2 ? 1 - side : side;
 
   /// Actions that use up the player's turn in turn mode.
   static const _turnActions = {'add', 'weather', 'horn', 'scorch'};
 
-  /// Applies action [a] performed by player [actor]. Returns an error
+  /// Applies action [a] performed by seat [actor]. Returns an error
   /// message, or null on success. [strict] = network game: a player may
   /// only change cards they own.
   Msg? apply(Map<String, dynamic> a, int actor, {required bool strict, Random? rnd}) {
     rnd ??= Random();
     final type = a['type'] as String;
-    final opp = 1 - actor;
+    final mySide = sideOf(actor);
+    final turns = rules.enforcedTurns;
 
+    if (tour != null && tour!.picking && type != 'pickFaction' && type != 'newGame') {
+      return ['errPicking'];
+    }
     if (choosing != null && type != 'starter' && type != 'newGame') {
-      return ['errChoosing', p[choosing!].name];
+      return ['errChoosing', seats[choosing!].name];
     }
     if (over != null && type != 'newGame') return over;
-    if (rules.turns && _turnActions.contains(type)) {
-      if (turn != actor) return ['errNotYourTurn', p[turn].name];
-      if (p[actor].passed) return ['errPassed'];
+    if (turns && _turnActions.contains(type)) {
+      if (turn != actor) return ['errNotYourTurn', seats[turn].name];
+      if (seats[actor].passed) return ['errPassed'];
     }
 
     bool owns(GCard c) => !strict || c.owner == actor;
@@ -297,14 +449,23 @@ class GameState {
         starter = turn = a['who'] as int;
         choosing = null;
         _say([
-          ['starts', p[starter].name]
+          ['starts', seats[starter].name]
         ]);
         return null;
 
+      case 'pickFaction':
+        final t = tour;
+        if (t == null || !t.picking) return ['errUnknown', type];
+        final f = a['f'] as String;
+        if (!t.allowed(actor, seats[actor].faction).contains(f)) return ['errFactionLocked'];
+        t.picks[actor] = f;
+        if (t.picks.every((x) => x != null)) _startTournamentGame(rnd);
+        return null;
+
       case 'add':
-        final pi = a['pi'] as int;
+        final sd = (a['side'] ?? mySide) as int;
         final ability = (a['ab'] ?? 'none') as String;
-        if (strict && pi != actor && ability != 'spy') return ['errSpyOnly'];
+        if (strict && sd != mySide && ability != 'spy') return ['errSpyOnly'];
         final row = a['row'] as String;
         final c = GCard(
           id: nextId++,
@@ -313,33 +474,36 @@ class GameState {
           ability: ability,
           hero: (a['hero'] ?? false) as bool,
           row: row,
-          owner: strict ? actor : (ability == 'spy' ? 1 - pi : pi),
+          owner: actor,
         );
-        p[pi].rows[row]!.add(c);
+        sides[sd].rows[row]!.add(c);
         _say([
           ['added', c.name, '${c.str}', 'row.$row'],
-          if (ability == 'scorch') _rowScorch(1 - pi, row),
+          // Unit scorch hits the same row of every opponent, each separately.
+          if (ability == 'scorch')
+            for (var o = 0; o < sides.length; o++)
+              if (o != mySide) _rowScorch(o, row),
         ]);
 
       case 'edit':
         final f = _find(a['id'] as int);
         if (f == null) return ['errNoCard'];
-        final (pi, r, c) = f;
+        final (sd, r, c) = f;
         if (!owns(c)) return ['errNotYours'];
-        final toPi = (a['pi'] ?? pi) as int;
+        final toSide = (a['side'] ?? sd) as int;
         final toRow = (a['row'] ?? r) as String;
         final ability = (a['ab'] ?? c.ability) as String;
-        if (strict && toPi != actor && ability != 'spy') return ['errSpyOnly'];
+        if (strict && toSide != sideOf(c.owner) && ability != 'spy') return ['errSpyOnly'];
         c
           ..name = ((a['name'] ?? c.name) as String).trim()
           ..str = max(0, (a['str'] ?? c.str) as int)
           ..ability = ability
           ..hero = (a['hero'] ?? c.hero) as bool;
         if (c.ability != 'bond') c.group = null;
-        if (toPi != pi || toRow != r) {
-          p[pi].rows[r]!.remove(c);
+        if (toSide != sd || toRow != r) {
+          sides[sd].rows[r]!.remove(c);
           c.row = toRow;
-          p[toPi].rows[toRow]!.add(c);
+          sides[toSide].rows[toRow]!.add(c);
         }
         _say([
           ['saved', c.name]
@@ -349,9 +513,9 @@ class GameState {
       case 'dup':
         final f = _find(a['id'] as int);
         if (f == null) return ['errNoCard'];
-        final (pi, r, c) = f;
+        final (sd, r, c) = f;
         if (!owns(c)) return ['errNotYours'];
-        p[pi].rows[r]!.add(GCard.fromJson(c.toJson())..id = nextId++);
+        sides[sd].rows[r]!.add(GCard.fromJson(c.toJson())..id = nextId++);
         _say([
           ['duplicated', c.name]
         ]);
@@ -376,12 +540,15 @@ class GameState {
         return null;
 
       case 'revive':
-        final gp = (a['pi'] ?? actor) as int;
-        if (strict && gp != actor) return ['errNotYourGrave'];
+        // Team play shares one graveyard per team.
+        final gs = (a['side'] ?? mySide) as int;
+        if (strict && gs != mySide) return ['errNotYourGrave'];
         final i = a['i'] as int;
-        if (i < 0 || i >= p[gp].grave.length) return ['errNoCard'];
-        final c = p[gp].grave.removeAt(i);
-        p[c.ability == 'spy' ? 1 - gp : gp].rows[c.row]!.add(c);
+        if (i < 0 || i >= sides[gs].grave.length) return ['errNoCard'];
+        final c = sides[gs].grave.removeAt(i);
+        // A spy goes back to an opponent's side, never its owner's.
+        final target = c.ability == 'spy' ? (a['to'] as int? ?? _otherSide(gs)) : gs;
+        sides[target].rows[c.row]!.add(c);
         _say([
           ['revived', c.name]
         ]);
@@ -410,52 +577,52 @@ class GameState {
         }
 
       case 'horn':
-        final pi = strict ? actor : ((a['pi'] ?? actor) as int);
+        final sd = strict ? mySide : ((a['side'] ?? mySide) as int);
         final r = a['row'] as String;
-        p[pi].horn[r] = !p[pi].horn[r]!;
+        sides[sd].horn[r] = !sides[sd].horn[r]!;
         _say([
-          [p[pi].horn[r]! ? 'hornOn' : 'hornOff', 'row.$r']
+          [sides[sd].horn[r]! ? 'hornOn' : 'hornOff', 'row.$r']
         ]);
 
       case 'scorch':
         _say([_scorch()]);
 
       case 'rowScorch':
-        _say([_rowScorch(a['pi'] as int, a['row'] as String)]);
+        _say([_rowScorch(a['side'] as int, a['row'] as String)]);
         return null;
 
       case 'pass':
-        if (!rules.turns) return ['errNoTurns'];
-        if (turn != actor) return ['errNotYourTurn', p[turn].name];
-        p[actor].passed = true;
-        if (p[opp].passed) {
+        if (!turns) return ['errNoTurns'];
+        if (turn != actor) return ['errNotYourTurn', seats[turn].name];
+        if (seats[actor].bot) return ['errBotPass'];
+        seats[actor].passed = true;
+        if (isSolo) {
+          // The virtual opponent plays one last turn, then the round ends.
+          turn = 1;
+          _say([
+            ['passes', seats[actor].name],
+            ['soloLastTurn'],
+          ]);
+          return null;
+        }
+        final next = _nextActive(actor);
+        if (next == null) {
           _endRound(rnd);
         } else {
-          turn = opp;
+          turn = next;
           _say([
-            ['passes', p[actor].name]
+            ['passes', seats[actor].name]
           ]);
         }
         return null;
 
       case 'endRound':
-        if (strict && rules.turns) return ['errEndInTurns'];
+        if (strict && turns) return ['errEndInTurns'];
         _endRound(rnd);
         return null;
 
       case 'newGame':
-        final fresh = GameState.create(
-          GPlayer(p[0].name, p[0].faction),
-          GPlayer(p[1].name, p[1].faction),
-          rules,
-          starter: starter,
-        );
-        p = fresh.p;
-        weather = fresh.weather;
-        round = 1;
-        over = null;
-        choosing = fresh.choosing;
-        turn = starter;
+        _reset(rnd, keepTour: false);
         _say([
           ['newGame']
         ]);
@@ -465,88 +632,255 @@ class GameState {
         return ['errUnknown', type];
     }
 
-    // Turn-consuming action: hand the turn over unless the opponent passed.
-    if (rules.turns && !p[opp].passed) turn = opp;
+    // Turn-consuming action: hand the turn on.
+    if (turns) _advanceTurn(actor, type, rnd);
     return null;
   }
 
-  void _endRound(Random rnd) {
-    final t = [total(0), total(1)];
-    var w = t[0] > t[1] ? 0 : (t[1] > t[0] ? 1 : -1);
-    var byNilfgaard = false;
-    if (w < 0) {
-      final nf = [p[0].faction == 'nf', p[1].faction == 'nf'];
-      if (nf[0] != nf[1]) {
-        w = nf[0] ? 0 : 1;
-        byNilfgaard = true;
-      }
-    }
-
-    final m = <Msg>[];
-    if (w < 0) {
-      for (final x in p) {
-        x.gems--;
-      }
-      m.add(['roundDraw', '${t[0]}', '${t[1]}']);
-    } else {
-      p[1 - w].gems--;
-      m.add([byNilfgaard ? 'roundWonNf' : 'roundWon', p[w].name, '${t[w]}', '${t[1 - w]}']);
-      if (p[w].faction == 'nr') m.add(['nrDraw', p[w].name]);
-    }
-
-    for (var pi = 0; pi < 2; pi++) {
-      final pl = p[pi];
-      GCard? keep;
-      if (pl.faction == 'mo') {
-        final own = pl.units.where((c) => c.owner == pi).toList();
-        if (own.isNotEmpty) {
-          keep = own[rnd.nextInt(own.length)];
-          m.add(['monstersKeep', keep.name]);
+  void _advanceTurn(int actor, String type, Random rnd) {
+    if (isSolo) {
+      if (actor == 1) {
+        // A weather card makes the virtual opponent play again at once.
+        if (type == 'weather') return;
+        if (botExtra > 0) {
+          botExtra--;
+          return;
         }
-      }
-      for (final r in rowKeys) {
-        for (final c in pl.rows[r]!) {
-          if (!identical(c, keep)) p[c.owner].grave.add(c);
+        if (seats[0].passed) {
+          _endRound(rnd);
+        } else {
+          turn = 0;
         }
-        pl.rows[r]!.removeWhere((c) => !identical(c, keep));
-        pl.horn[r] = false;
+      } else {
+        turn = 1;
       }
-      pl.passed = false;
+      return;
     }
+    turn = _nextActive(actor) ?? actor;
+  }
+
+  void _reset(Random rnd, {required bool keepTour}) {
+    for (final s in seats) {
+      s.passed = false;
+    }
+    sides = [for (var i = 0; i < sides.length; i++) Side()];
     for (final r in rowKeys) {
       weather[r] = false;
     }
+    round = 1;
+    over = null;
+    botExtra = 0;
+    lastGain = [];
+    if (!keepTour && rules.mode == 'tournament') tour = Tournament();
+    starter = turn = isSolo ? 1 : starter;
+    _setupChooser(rnd);
+  }
+
+  void _startTournamentGame(Random rnd) {
+    final t = tour!;
+    for (var i = 0; i < 2; i++) {
+      seats[i].faction = t.picks[i]!;
+    }
+    t
+      ..picks = [null, null]
+      ..picking = false
+      ..game += 1;
+    // The loser of the previous game starts the next one.
+    if (t.lastWinner >= 0) starter = 1 - t.lastWinner;
+    _reset(rnd, keepTour: true);
+    _say([
+      ['tourGame', '${t.game}']
+    ]);
+  }
+
+  // ---------- Round end ----------
+
+  void _endRound(Random rnd) {
+    final m = <Msg>[];
+    final totals = [for (var i = 0; i < sides.length; i++) total(i)];
+    int? winner; // duel-style modes: winning side, -1 = draw
+
+    if (isFfa) {
+      _scoreFfa(totals, m);
+    } else {
+      var w = totals[0] > totals[1] ? 0 : (totals[1] > totals[0] ? 1 : -1);
+      var byNilfgaard = false;
+      if (w < 0) {
+        // Nilfgaard wins ties, but not when both teams have it.
+        final nf = [sideHas(0, 'nf'), sideHas(1, 'nf')];
+        if (nf[0] != nf[1]) {
+          w = nf[0] ? 0 : 1;
+          byNilfgaard = true;
+        }
+      }
+      winner = w;
+      if (w < 0) {
+        for (final s in sides) {
+          s.gems--;
+        }
+        m.add(['roundDraw', '${totals[0]}', '${totals[1]}']);
+      } else {
+        sides[1 - w].gems--;
+        m.add([byNilfgaard ? 'roundWonNf' : 'roundWon', sideName(w), '${totals[w]}', '${totals[1 - w]}']);
+        for (final i in seatsOn(w)) {
+          if (seats[i].faction == 'nr' && !seats[i].bot) m.add(['nrDraw', seats[i].name]);
+        }
+        if (isSolo && w == 1 && seats[1].faction == 'nr') {
+          botExtra = 1;
+          m.add(['soloNrBonus']);
+        }
+      }
+      if (isSolo && rules.soloLeaders && w == 0) m.add(['soloLeaderCheck']);
+    }
+
+    _clearBoard(rnd, m);
     round++;
 
-    final lost = p.where((x) => x.gems <= 0).length;
-    if (lost > 0) {
-      over = lost == 2 ? ['gameDraw'] : ['gameWon', p.firstWhere((x) => x.gems > 0).name];
-      m.add(over!);
+    if (_checkGameOver(m, winner)) {
       _say(m);
       return;
     }
 
-    if (round == 3) {
-      for (var pi = 0; pi < 2; pi++) {
-        if (p[pi].faction != 'sk') continue;
-        final pool = p[pi].grave.where((c) => !c.hero).toList();
-        for (var i = 0; i < 2 && pool.isNotEmpty; i++) {
-          final c = pool.removeAt(rnd.nextInt(pool.length));
-          p[pi].grave.remove(c);
-          p[c.ability == 'spy' ? 1 - pi : pi].rows[c.row]!.add(c);
-          m.add(['skelligeRevive', c.name]);
-        }
+    if (round == 3) _skelligeRevive(rnd, m);
+    _pickNextStarter(winner);
+    if (rules.enforcedTurns) m.add(['starts', seats[starter].name]);
+    _say(m);
+  }
+
+  void _scoreFfa(List<int> totals, List<Msg> m) {
+    final gained = List.filled(sides.length, 0);
+    for (var i = 0; i < sides.length; i++) {
+      for (var j = 0; j < sides.length; j++) {
+        if (i == j) continue;
+        // A tie is not a win, unless you play Nilfgaard (two Nilfgaard
+        // players who tie both score).
+        if (totals[i] > totals[j] || (totals[i] == totals[j] && sideHas(i, 'nf'))) gained[i]++;
       }
     }
+    for (var i = 0; i < sides.length; i++) {
+      sides[i].points += gained[i];
+      m.add(['ffaGained', sideName(i), '${gained[i]}', '${totals[i]}']);
+      if (sideHas(i, 'nr') && gained[i] >= 2) m.add(['nrDraw', sideName(i)]);
+    }
+    lastGain = gained;
+  }
 
-    // Official rule: the round winner starts the next round.
-    starter = switch (rules.nextRule) {
-      'loser' => w < 0 ? 1 - starter : 1 - w,
-      'alternate' => 1 - starter,
-      _ => w < 0 ? 1 - starter : w,
+  void _clearBoard(Random rnd, List<Msg> m) {
+    for (var sd = 0; sd < sides.length; sd++) {
+      final side = sides[sd];
+      GCard? keep;
+      if (sideHas(sd, 'mo')) {
+        // Monsters keep a random unit of their own faction (or an enemy spy).
+        final pool = side.units.where((c) {
+          if (sideOf(c.owner) != sd) return c.ability == 'spy';
+          return seats[c.owner].faction == 'mo';
+        }).toList();
+        if (pool.isNotEmpty) {
+          keep = pool[rnd.nextInt(pool.length)];
+          m.add(['monstersKeep', keep.name]);
+        }
+      }
+      for (final r in rowKeys) {
+        for (final c in side.rows[r]!) {
+          if (!identical(c, keep)) sides[sideOf(c.owner)].grave.add(c);
+        }
+        side.rows[r]!.removeWhere((c) => !identical(c, keep));
+        side.horn[r] = false;
+      }
+    }
+    for (final s in seats) {
+      s.passed = false;
+    }
+    for (final r in rowKeys) {
+      weather[r] = false;
+    }
+  }
+
+  bool _checkGameOver(List<Msg> m, int? winnerSide) {
+    if (isFfa) {
+      final best = sides.fold(0, (a, s) => max(a, s.points));
+      final leaders = [for (var i = 0; i < sides.length; i++) if (sides[i].points == best) i];
+      if (best >= ffaTarget && leaders.length == 1) {
+        over = ['gameWon', sideName(leaders.first)];
+        m.add(over!);
+        return true;
+      }
+      return false;
+    }
+    final lost = sides.where((s) => s.gems <= 0).length;
+    if (lost == 0) return false;
+    final winSide = lost == 2 ? -1 : sides.indexWhere((s) => s.gems > 0);
+    final t = tour;
+    if (t == null) {
+      over = winSide < 0 ? ['gameDraw'] : ['gameWon', sideName(winSide)];
+      m.add(over!);
+      return true;
+    }
+    if (winSide >= 0) {
+      t.wins[winSide]++;
+      t.wonWith[winSide].add(seats[winSide].faction);
+      m.add(['tourGameWon', sideName(winSide), '${t.wins[0]}', '${t.wins[1]}']);
+    } else {
+      m.add(['gameDraw']);
+    }
+    t.lastWinner = winSide;
+    final champ = t.wins.indexWhere((w) => w >= 2);
+    if (champ >= 0) {
+      over = ['tourWon', sideName(champ)];
+      m.add(over!);
+      return true;
+    }
+    t.picking = true;
+    m.add(['tourPick']);
+    return true;
+  }
+
+  void _skelligeRevive(Random rnd, List<Msg> m) {
+    for (var sd = 0; sd < sides.length; sd++) {
+      if (!sideHas(sd, 'sk')) continue;
+      final g = sides[sd].grave;
+      // Revived cards must be Skellige cards (or enemy spies).
+      final pool = g.where((c) => !c.hero && (seats[c.owner].faction == 'sk' || sideOf(c.owner) != sd)).toList();
+      for (var i = 0; i < 2 && pool.isNotEmpty; i++) {
+        final c = pool.removeAt(rnd.nextInt(pool.length));
+        g.remove(c);
+        sides[c.ability == 'spy' ? _otherSide(sd) : sd].rows[c.row]!.add(c);
+        m.add(['skelligeRevive', c.name]);
+      }
+    }
+  }
+
+  void _pickNextStarter(int? winnerSide) {
+    if (isSolo) {
+      // The opponent always starts, unless you play Scoia'tael and won.
+      starter = turn = (seats[0].faction == 'st' && winnerSide == 0) ? 0 : 1;
+      return;
+    }
+    if (isFfa) {
+      // Most points gained last round starts; ties go in turn order.
+      final best = lastGain.fold(0, max);
+      for (var k = 0; k < seats.length; k++) {
+        final i = (starter + k) % seats.length;
+        if (lastGain[sideOf(i)] == best) {
+          starter = turn = i;
+          return;
+        }
+      }
+      return;
+    }
+    // Duel/team: pick the side, then its next seat in turn order.
+    final drawn = winnerSide == null || winnerSide < 0;
+    final startSide = switch (rules.nextRule) {
+      'loser' => drawn ? _otherSide(sideOf(starter)) : _otherSide(winnerSide),
+      'alternate' => _otherSide(sideOf(starter)),
+      _ => drawn ? _otherSide(sideOf(starter)) : winnerSide,
     };
-    turn = starter;
-    if (rules.turns) m.add(['starts', p[starter].name]);
-    _say(m);
+    for (var k = 1; k <= seats.length; k++) {
+      final i = (starter + k) % seats.length;
+      if (sideOf(i) == startSide) {
+        starter = turn = i;
+        return;
+      }
+    }
   }
 }

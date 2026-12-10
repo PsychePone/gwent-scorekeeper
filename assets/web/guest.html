@@ -119,7 +119,9 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 {
 const S=/*I18N*/{};
 const ROWS=['melee','ranged','siege'],ABS=['none','bond','morale','horn','spy','medic','muster','agile','scorch'],FACS=['nr','nf','st','mo','sk'],NUMS=[0,1,2,3,4,5,6,7,8,10,15];
-const ME=1,THEM=0;
+const ME=1; // this browser's seat (the host is seat 0)
+const MY=()=>G.seats[ME].side,OPP=()=>1-MY();
+const turnsOn=()=>G.rules.turns||['team','ffa','solo'].includes(G.rules.mode);
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function t(k,a=[]){let s=S[k]??k;a.forEach((x,i)=>{s=s.split('{'+i+'}').join(S[x]??(x===''?S.card:x))});return s}
@@ -165,7 +167,7 @@ const act=a=>send({t:'act',a});
 
 // ---------- scoring (mirror of lib/engine.dart) ----------
 const bk=c=>c.g?'g'+c.g:'s'+c.s;
-function rowValues(pi,r){const P=G.p[pi],cs=P.rows[r],w=G.w[r],mor=cs.filter(c=>c.a==='morale');
+function rowValues(pi,r){const P=G.sides[pi],cs=P.rows[r],w=G.w[r],mor=cs.filter(c=>c.a==='morale');
   return cs.map(c=>{if(c.h)return{c,v:c.s};let v=w?Math.min(c.s,1):c.s;
     if(c.a==='bond')v*=cs.filter(x=>x.a==='bond'&&!x.h&&bk(x)===bk(c)).length;
     v+=mor.filter(m=>m!==c).length;
@@ -174,32 +176,34 @@ const rowSum=(pi,r)=>rowValues(pi,r).reduce((a,x)=>a+x.v,0);
 const total=pi=>ROWS.reduce((a,r)=>a+rowSum(pi,r),0);
 const tag=c=>c.h?t('hero'):c.a==='bond'?t('ab.bond')+(c.g?' '+c.g:''):c.a==='none'?'':t('ab.'+c.a);
 const label=c=>c.n||t('card');
-function findCard(cid){for(let pi=0;pi<2;pi++)for(const r of ROWS)for(const c of G.p[pi].rows[r])if(c.id===cid)return{pi,r,c};return null}
+function findCard(cid){for(let pi=0;pi<G.sides.length;pi++)for(const r of ROWS)for(const c of G.sides[pi].rows[r])if(c.id===cid)return{pi,r,c};return null}
 
 // ---------- board ----------
 function status(){
   if(G.over)return tm(G.over);
-  if(G.choosing!=null)return t('waitChooser',[G.p[G.choosing].name]);
+  if(G.choosing!=null)return t('waitChooser',[G.seats[G.choosing].name]);
   const rnd=t('round',[String(G.round)]);
-  if(!G.rules.turns)return rnd;
-  return rnd+' · '+(G.turn===ME?t('yourTurn'):t('theirTurn',[G.p[G.turn].name]));
+  if(!turnsOn())return rnd;
+  return rnd+' · '+(G.turn===ME?t('yourTurn'):t('theirTurn',[G.seats[G.turn].name]));
 }
-function plHTML(pi){const P=G.p[pi],act=G.rules.turns&&G.turn===pi&&!G.over;
-  return`<div class="pl ${pi===ME?'me':'th'}${act?' act':''}"><span class="tot">${total(pi)}</span><span class="nm"><b>${esc(P.name)}</b><span class="muted" style="${P.passed?'color:var(--gold)':''}">${esc(t('f.'+P.f))}${P.passed?' · '+esc(t('passedTag')):''}</span></span><span class="gems" aria-label="${esc(t('gems',[String(P.gems)]))}">${[0,1].map(i=>`<i class="gem${i<P.gems?' on':''}"></i>`).join('')}</span><button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`}
-function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===ME,horn=G.p[pi].horn[r];
+const seatsOn=sd=>G.seats.map((x,i)=>i).filter(i=>G.seats[i].side===sd);
+const sideName=sd=>seatsOn(sd).map(i=>G.seats[i].name).join(' & ');
+function plHTML(pi){const P=G.sides[pi],ss=seatsOn(pi),passed=ss.every(i=>G.seats[i].passed),act=turnsOn()&&G.seats[G.turn].side===pi&&!G.over;
+  return`<div class="pl ${pi===MY()?'me':'th'}${act?' act':''}"><span class="tot">${total(pi)}</span><span class="nm"><b>${esc(sideName(pi))}</b><span class="muted" style="${passed?'color:var(--gold)':''}">${esc(ss.map(i=>t('f.'+G.seats[i].f)).join(' & '))}${passed?' · '+esc(t('passedTag')):''}</span></span><span class="gems" aria-label="${esc(t('gems',[String(P.gems)]))}">${[0,1].map(i=>`<i class="gem${i<P.gems?' on':''}"></i>`).join('')}</span><button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`}
+function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),horn=G.sides[pi].horn[r];
   return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b>${sum}</b><span>${esc(t('row.'+r))}</span><button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button></div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${esc(tag(c))}</span></button>`).join('')}</div></div>`}
 function render(){
   $('status').textContent=status();
   const w=G.w,wx={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};
   let chooser='';
   if(G.choosing!=null)chooser=G.choosing===ME
-    ?`<div class="choose"><b>${esc(G.p[ME].name)}: ${esc(t('chooseStarter'))}</b><div class="seg" style="margin-top:8px">${[0,1].map(i=>`<button class="pri" data-start="${i}">${esc(G.p[i].name)}</button>`).join('')}</div></div>`
-    :`<div class="choose">${esc(t('waitChooser',[G.p[G.choosing].name]))}</div>`;
-  $('board').innerHTML=chooser+plHTML(THEM)+[...ROWS].reverse().map(r=>rowHTML(THEM,r)).join('')
+    ?`<div class="choose"><b>${esc(G.seats[ME].name)}: ${esc(t('chooseStarter'))}</b><div class="seg" style="margin-top:8px">${G.seats.map((x,i)=>`<button class="pri" data-start="${i}">${esc(x.name)}</button>`).join('')}</div></div>`
+    :`<div class="choose">${esc(t('waitChooser',[G.seats[G.choosing].name]))}</div>`;
+  $('board').innerHTML=chooser+plHTML(OPP())+[...ROWS].reverse().map(r=>rowHTML(OPP(),r)).join('')
     +`<div class="wx">${Object.entries(wx).map(([k,on])=>`<button data-wx="${k}" class="${on?'on':''}">${esc(t('wx.'+k))}</button>`).join('')}</div>`
-    +ROWS.map(r=>rowHTML(ME,r)).join('')+plHTML(ME);
+    +ROWS.map(r=>rowHTML(MY(),r)).join('')+plHTML(MY());
   $('bAdd').textContent=t('addCard');$('bScorch').textContent=t('scorch');
-  $('bPass').textContent=G.rules.turns?t('pass'):t('endRound');$('bUndo').textContent=t('undo');
+  $('bPass').textContent=turnsOn()?t('pass'):t('endRound');$('bUndo').textContent=t('undo');
   if(G.msgSeq!==lastSeq){if(lastSeq>=0&&G.msg.length)toast(tms(G.msg));lastSeq=G.msgSeq}
   refreshSheet();
 }
@@ -210,7 +214,7 @@ $('board').onclick=e=>{const b=e.target.closest('[data-c],[data-horn],[data-add]
   else if(d.wx)act({type:'weather',k:d.wx});else if(d.grave)graveSheet(+d.grave);else if(d.start)act({type:'starter',who:+d.start})};
 $('bAdd').onclick=()=>addSheet('melee');
 $('bScorch').onclick=()=>act({type:'scorch'});
-$('bPass').onclick=()=>act({type:G.rules.turns?'pass':'endRound'});
+$('bPass').onclick=()=>act({type:turnsOn()?'pass':'endRound'});
 $('bUndo').onclick=()=>act({type:'undo'});
 
 // ---------- sheets ----------
@@ -233,7 +237,7 @@ function drawAdd(){const f=form,rc=f.edit?[]:recents();
   <div class="lab">${esc(t('nameOpt'))}</div><input id="fName" maxlength="24" value="${esc(f.name)}">
   ${rc.length?`<div class="lab">${esc(t('recent'))}</div><div class="seg">${rc.map((r,i)=>`<button data-rec="${i}">${esc(r.name||t('card'))} ${r.str}${r.ab!=='none'?' · '+esc(t('ab.'+r.ab)):''}${r.hero?' ★':''}</button>`).join('')}</div>`:''}
   <div class="go">${f.edit?`<button class="sec" data-x>${esc(t('cancel'))}</button><button class="pri" data-save>${esc(t('save'))}</button>`:`<button class="sec" data-more>${esc(t('addMore'))}</button><button class="pri" data-ok>${esc(t('add'))}</button>`}</div>`,{k:'add'})}
-function formAction(){const f=form;return{type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),pi:f.ab==='spy'?THEM:ME,row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()}}
+function formAction(){const f=form;return{type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),side:f.ab==='spy'?OPP():MY(),row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()}}
 
 function cardSheet(cid,refresh){const fc=findCard(cid);if(!fc){if(refresh)close();return}
   const{pi,c}=fc,v=rowValues(pi,c.r).find(x=>x.c.id===c.id).v,mine=c.o===ME,tg=tag(c);
@@ -245,14 +249,14 @@ function cardSheet(cid,refresh){const fc=findCard(cid);if(!fc){if(refresh)close(
   :`<p style="color:var(--gold)">${esc(t('readOnly'))}</p>`}
   <div class="go"><button class="sec" data-rs="${pi}|${c.r}">${esc(t('rowScorchBtn'))}</button></div>`,{k:'card',id:cid})}
 
-function graveSheet(pi){const P=G.p[pi];
-  sheet(`<h2>${esc(t('graveTitle',[P.name]))}</h2><div class="gl" style="margin-top:12px">${P.grave.length?P.grave.map((c,i)=>`<div><span>${esc(label(c))} · ${c.s}${c.h?' ★':''}<br><span class="muted">${esc(t('row.'+c.r))}${tag(c)?' · '+esc(tag(c)):''}</span></span>${pi===ME?`<button class="sec" data-rev="${i}">${esc(t('revive'))}</button>`:''}</div>`).join(''):`<p class="muted">${esc(t('empty'))}</p>`}</div>
+function graveSheet(pi){const P=G.sides[pi];
+  sheet(`<h2>${esc(t('graveTitle',[sideName(pi)]))}</h2><div class="gl" style="margin-top:12px">${P.grave.length?P.grave.map((c,i)=>`<div><span>${esc(label(c))} · ${c.s}${c.h?' ★':''}<br><span class="muted">${esc(t('row.'+c.r))}${tag(c)?' · '+esc(tag(c)):''}</span></span>${pi===MY()?`<button class="sec" data-rev="${i}">${esc(t('revive'))}</button>`:''}</div>`).join(''):`<p class="muted">${esc(t('empty'))}</p>`}</div>
   <div class="go"><button class="sec" data-x>${esc(t('close'))}</button></div>`,{k:'grave',pi})}
 
 $('pn').addEventListener('input',e=>{if(!form)return;if(e.target.id==='fName')form.name=e.target.value;if(e.target.id==='fStr')form.str=parseInt(e.target.value)||0});
 $('pn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.f){if(d.f==='hero')form.hero=!form.hero;else form[d.f]=d.f==='str'?+d.v:d.v;drawAdd();return}
-  if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',pi:r.ab==='spy'?THEM:ME,row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||''});close();return}
+  if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',side:r.ab==='spy'?OPP():MY(),row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||''});close();return}
   if('ok' in d||'more' in d){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));if('ok' in d)close();else{form.name='';drawAdd()}return}
   if('save' in d){act(formAction());close();return}
   if(d.edit){const fc=findCard(+d.edit);if(fc)addSheet(fc.r,fc.c);return}
@@ -260,8 +264,8 @@ $('pn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)re
   if(d.kill){act({type:'kill',id:+d.kill});close();return}
   if(d.mv){act({type:'edit',id:+d.id,row:d.mv});close();return}
   if(d.grp!=null){act({type:'group',id:+d.id,g:d.grp});return}
-  if(d.rs){const[pi,r]=d.rs.split('|');act({type:'rowScorch',pi:+pi,row:r});close();return}
-  if(d.rev!=null){act({type:'revive',pi:ME,i:+d.rev});return}
+  if(d.rs){const[pi,r]=d.rs.split('|');act({type:'rowScorch',side:+pi,row:r});close();return}
+  if(d.rev!=null){act({type:'revive',side:MY(),i:+d.rev});return}
   if('x' in d)close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 

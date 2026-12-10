@@ -3,128 +3,294 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gwent_counter/engine.dart';
 
-GameState newGame({bool turns = false, String f0 = 'nr', String f1 = 'nr'}) =>
-    GameState.create(GPlayer('A', f0), GPlayer('B', f1), MatchRules(turns: turns));
+GameState duel({bool turns = false, String f0 = 'nr', String f1 = 'nr', String mode = 'duel'}) =>
+    GameState.create([Seat('A', f0), Seat('B', f1)], MatchRules(mode: mode, turns: turns), rnd: Random(1));
 
-void add(GameState s, int pi, String row, int str, {String ab = 'none', bool hero = false, bool strict = false}) {
-  final err = s.apply({'type': 'add', 'pi': pi, 'row': row, 'str': str, 'ab': ab, 'hero': hero}, pi, strict: strict);
-  expect(err, isNull);
+void add(GameState s, int seat, String row, int str,
+    {String ab = 'none', bool hero = false, bool strict = false, int? side}) {
+  final err = s.apply({
+    'type': 'add',
+    'side': side ?? s.sideOf(seat),
+    'row': row,
+    'str': str,
+    'ab': ab,
+    'hero': hero,
+  }, seat, strict: strict, rnd: Random(1));
+  expect(err, isNull, reason: 'add by seat $seat');
 }
 
+Msg? act(GameState s, int seat, Map<String, dynamic> a, {bool strict = true}) =>
+    s.apply(a, seat, strict: strict, rnd: Random(1));
+
 void main() {
-  test('tight bond pairs by base strength in a row', () {
-    final s = newGame();
-    add(s, 0, 'melee', 4, ab: 'bond');
-    add(s, 0, 'melee', 4, ab: 'bond');
-    add(s, 0, 'melee', 4, ab: 'bond');
-    add(s, 0, 'melee', 5, ab: 'bond');
-    expect(s.rowSum(0, 'melee'), 4 * 3 * 3 + 5);
+  group('scoring', () {
+    test('tight bond pairs by base strength in a row', () {
+      final s = duel();
+      add(s, 0, 'melee', 4, ab: 'bond');
+      add(s, 0, 'melee', 4, ab: 'bond');
+      add(s, 0, 'melee', 4, ab: 'bond');
+      add(s, 0, 'melee', 5, ab: 'bond');
+      expect(s.rowSum(0, 'melee'), 4 * 3 * 3 + 5);
+    });
+
+    test('manual bond group overrides strength pairing', () {
+      final s = duel();
+      add(s, 0, 'melee', 4, ab: 'bond');
+      add(s, 0, 'melee', 4, ab: 'bond');
+      act(s, 0, {'type': 'group', 'id': s.sides[0].rows['melee']!.first.id, 'g': 'A'});
+      expect(s.rowSum(0, 'melee'), 8);
+    });
+
+    test('weather, bond, morale, horn order; heroes immune', () {
+      final s = duel();
+      add(s, 0, 'melee', 6, ab: 'bond');
+      add(s, 0, 'melee', 6, ab: 'bond');
+      add(s, 0, 'melee', 3, ab: 'morale');
+      add(s, 0, 'melee', 10, hero: true);
+      act(s, 0, {'type': 'weather', 'k': 'melee'});
+      act(s, 0, {'type': 'horn', 'row': 'melee'});
+      // bond cards: (1*2 + 1) * 2 = 6 each; morale: 1 * 2 = 2; hero 10
+      expect(s.rowSum(0, 'melee'), 6 + 6 + 2 + 10);
+    });
+
+    test('horn unit does not double itself', () {
+      final s = duel();
+      add(s, 0, 'ranged', 2, ab: 'horn');
+      add(s, 0, 'ranged', 5);
+      expect(s.rowSum(0, 'ranged'), 2 + 10);
+    });
+
+    test('scorch burns strongest non-hero on both sides', () {
+      final s = duel();
+      add(s, 0, 'melee', 8);
+      add(s, 1, 'siege', 8);
+      add(s, 1, 'siege', 15, hero: true);
+      add(s, 0, 'ranged', 3);
+      act(s, 0, {'type': 'scorch'});
+      expect(s.total(0), 3);
+      expect(s.total(1), 15);
+      expect(s.sides[1].grave.length, 1);
+    });
   });
 
-  test('manual bond group overrides strength pairing', () {
-    final s = newGame();
-    add(s, 0, 'melee', 4, ab: 'bond');
-    add(s, 0, 'melee', 4, ab: 'bond');
-    final id = s.p[0].rows['melee']!.first.id;
-    s.apply({'type': 'group', 'id': id, 'g': 'A'}, 0, strict: false);
-    expect(s.rowSum(0, 'melee'), 8);
+  group('duel', () {
+    test('nilfgaard wins ties; game ends at zero gems', () {
+      final s = duel(f1: 'nf');
+      add(s, 0, 'melee', 5);
+      add(s, 1, 'melee', 5);
+      act(s, 0, {'type': 'endRound'});
+      expect(s.sides[0].gems, 1);
+      expect(s.sides[1].gems, 2);
+      act(s, 0, {'type': 'endRound'});
+      expect(s.over, ['gameWon', 'B']);
+    });
+
+    test('turn mode: actions alternate, both passing ends round, winner starts', () {
+      final s = duel(turns: true);
+      expect(act(s, 1, {'type': 'add', 'side': 1, 'row': 'melee', 'str': 3}), isNotNull);
+      add(s, 0, 'melee', 3, strict: true);
+      expect(s.turn, 1);
+      act(s, 1, {'type': 'pass'});
+      expect(s.turn, 0);
+      add(s, 0, 'melee', 4, strict: true);
+      expect(s.turn, 0, reason: 'opponent passed, turn stays');
+      act(s, 0, {'type': 'pass'});
+      expect(s.round, 2);
+      expect(s.sides[1].gems, 1);
+      expect(s.turn, 0, reason: 'winner starts the next round by default');
+    });
+
+    test('strict mode: cannot edit opponent cards, spy goes to opponent', () {
+      final s = duel();
+      add(s, 0, 'melee', 4, strict: true);
+      final id = s.sides[0].rows['melee']!.first.id;
+      expect(act(s, 1, {'type': 'kill', 'id': id}), ['errNotYours']);
+      expect(act(s, 1, {'type': 'add', 'side': 0, 'row': 'melee', 'str': 4}), ['errSpyOnly']);
+      expect(act(s, 1, {'type': 'add', 'side': 0, 'row': 'melee', 'str': 4, 'ab': 'spy'}), isNull);
+      final spy = s.sides[0].rows['melee']!.last;
+      expect(spy.owner, 1);
+      act(s, 1, {'type': 'kill', 'id': spy.id});
+      expect(s.sides[1].grave.single.id, spy.id, reason: 'spy returns to its owner\'s graveyard');
+    });
+
+    test('scoiatael chooses starter; monsters keep a unit; skellige revive', () {
+      final s = duel(f0: 'st', f1: 'mo');
+      expect(s.choosing, 0);
+      expect(act(s, 0, {'type': 'add', 'side': 0, 'row': 'melee', 'str': 1}), isNotNull);
+      act(s, 0, {'type': 'starter', 'who': 1});
+      add(s, 1, 'melee', 4, strict: true);
+      add(s, 1, 'melee', 2, strict: true);
+      act(s, 0, {'type': 'endRound'});
+      expect(s.sides[1].units.length, 1);
+
+      final k = duel(f0: 'sk');
+      add(k, 0, 'melee', 4);
+      add(k, 0, 'melee', 2);
+      add(k, 0, 'melee', 7);
+      add(k, 1, 'melee', 20);
+      act(k, 0, {'type': 'endRound'});
+      add(k, 0, 'melee', 1);
+      act(k, 0, {'type': 'endRound'});
+      expect(k.round, 3);
+      expect(k.sides[0].units.length, 2);
+    });
+
+    test('json roundtrip', () {
+      final s = duel();
+      add(s, 0, 'melee', 4, ab: 'bond');
+      act(s, 0, {'type': 'weather', 'k': 'storm'});
+      final r = GameState.decode(s.encode());
+      expect(r.encode(), s.encode());
+      expect(r.total(0), s.total(0));
+    });
   });
 
-  test('weather, bond, morale, horn order; heroes immune', () {
-    final s = newGame();
-    add(s, 0, 'melee', 6, ab: 'bond');
-    add(s, 0, 'melee', 6, ab: 'bond');
-    add(s, 0, 'melee', 3, ab: 'morale');
-    add(s, 0, 'melee', 10, hero: true);
-    s.apply({'type': 'weather', 'k': 'melee'}, 0, strict: false);
-    s.apply({'type': 'horn', 'pi': 0, 'row': 'melee'}, 0, strict: false);
-    // bond cards: (1*2 + 1) * 2 = 6 each; morale: 1 * 2 = 2; hero 10
-    expect(s.rowSum(0, 'melee'), 6 + 6 + 2 + 10);
+  group('tournament', () {
+    test('best of three with faction locks', () {
+      final s = duel(f0: 'nr', f1: 'mo', mode: 'tournament');
+      for (var i = 0; i < 2; i++) {
+        add(s, 0, 'melee', 5);
+        act(s, 0, {'type': 'endRound'});
+      }
+      expect(s.tour!.wins, [1, 0]);
+      expect(s.tour!.picking, isTrue);
+      expect(act(s, 0, {'type': 'pickFaction', 'f': 'nr'}), ['errFactionLocked'],
+          reason: 'winner must change faction');
+      expect(act(s, 0, {'type': 'pickFaction', 'f': 'nf'}), isNull);
+      expect(act(s, 1, {'type': 'pickFaction', 'f': 'mo'}), isNull, reason: 'loser may keep');
+      expect(s.tour!.game, 2);
+      expect(s.seats[0].faction, 'nf');
+      expect(s.sides[0].gems, 2);
+      expect(s.starter, 1, reason: 'loser of the last game starts');
+      for (var i = 0; i < 2; i++) {
+        add(s, 0, 'melee', 5);
+        act(s, 0, {'type': 'endRound'});
+      }
+      expect(s.over, ['tourWon', 'A']);
+    });
   });
 
-  test('horn unit does not double itself', () {
-    final s = newGame();
-    add(s, 0, 'ranged', 2, ab: 'horn');
-    add(s, 0, 'ranged', 5);
-    expect(s.rowSum(0, 'ranged'), 2 + 10);
+  group('team 2v2', () {
+    GameState team({String f0 = 'nr', String f1 = 'nf', String f2 = 'mo', String f3 = 'sk'}) => GameState.create(
+          [Seat('A1', f0), Seat('B1', f1), Seat('A2', f2), Seat('B2', f3)],
+          MatchRules(mode: 'team'),
+          rnd: Random(1),
+        );
+
+    test('seats share team boards and alternate A1 B1 A2 B2', () {
+      final s = team();
+      expect([for (final x in s.seats) x.side], [0, 1, 0, 1]);
+      expect(s.sideName(0), 'A1 & A2');
+      add(s, 0, 'melee', 3, strict: true);
+      expect(s.turn, 1);
+      add(s, 1, 'melee', 4, strict: true);
+      expect(s.turn, 2);
+      add(s, 2, 'melee', 5, strict: true);
+      expect(s.total(0), 8, reason: 'both partners count for the team');
+      act(s, 3, {'type': 'pass'});
+      expect(s.turn, 0, reason: 'B2 passed, A1 is next');
+      act(s, 0, {'type': 'pass'});
+      expect(s.turn, 1);
+      act(s, 1, {'type': 'pass'});
+      expect(s.turn, 2, reason: 'B1 passed, B2 already passed, A2 is next');
+      act(s, 2, {'type': 'pass'});
+      expect(s.round, 2);
+      expect(s.sides[1].gems, 1);
+    });
+
+    test('nilfgaard in both teams cancels the tie rule', () {
+      final s = team(f0: 'nf', f1: 'nf', f2: 'nr', f3: 'sk');
+      for (var i = 0; i < 4; i++) {
+        act(s, i, {'type': 'pass'});
+      }
+      expect(s.sides[0].gems, 1);
+      expect(s.sides[1].gems, 1);
+    });
+
+    test('a horn affects every unit of the team in that row', () {
+      final s = team();
+      add(s, 0, 'siege', 3, strict: true);
+      act(s, 1, {'type': 'pass'});
+      add(s, 2, 'siege', 4, strict: true);
+      act(s, 3, {'type': 'pass'});
+      act(s, 0, {'type': 'horn', 'row': 'siege'});
+      expect(s.rowSum(0, 'siege'), 14);
+    });
   });
 
-  test('scorch burns strongest non-hero on both sides', () {
-    final s = newGame();
-    add(s, 0, 'melee', 8);
-    add(s, 1, 'siege', 8);
-    add(s, 1, 'siege', 15, hero: true);
-    add(s, 0, 'ranged', 3);
-    s.apply({'type': 'scorch'}, 0, strict: false);
-    expect(s.total(0), 3);
-    expect(s.total(1), 15);
-    expect(s.p[1].grave.length, 1);
+  group('free-for-all', () {
+    GameState ffa(List<String> f) =>
+        GameState.create([for (var i = 0; i < f.length; i++) Seat('P$i', f[i])], MatchRules(mode: 'ffa'), rnd: Random(1));
+
+    void passAll(GameState s) {
+      final r = s.round;
+      while (s.round == r && s.over == null) {
+        act(s, s.turn, {'type': 'pass'});
+      }
+    }
+
+    test('points per beaten opponent, target players + 1', () {
+      final s = ffa(['nr', 'mo', 'sk']);
+      expect(s.sides.length, 3);
+      expect(s.ffaTarget, 4);
+      add(s, 0, 'melee', 9, strict: true);
+      add(s, 1, 'melee', 5, strict: true);
+      add(s, 2, 'melee', 1, strict: true);
+      passAll(s);
+      expect([for (final x in s.sides) x.points], [2, 1, 0]);
+      expect(s.starter, 0, reason: 'most points gained starts');
+      add(s, 0, 'melee', 9, strict: true);
+      passAll(s);
+      expect(s.over, ['gameWon', 'P0']);
+    });
+
+    test('nilfgaard players who tie both score', () {
+      final s = ffa(['nf', 'nf', 'mo']);
+      add(s, 0, 'melee', 5, strict: true);
+      add(s, 1, 'melee', 5, strict: true);
+      passAll(s);
+      expect([for (final x in s.sides) x.points], [2, 2, 0]);
+    });
+
+    test('unit scorch hits each opponent separately', () {
+      final s = ffa(['nr', 'mo', 'sk']);
+      add(s, 0, 'melee', 1, strict: true);
+      add(s, 1, 'siege', 10, strict: true);
+      add(s, 2, 'siege', 12, strict: true);
+      add(s, 0, 'siege', 5, ab: 'scorch', strict: true);
+      expect(s.total(1), 0);
+      expect(s.total(2), 0);
+    });
   });
 
-  test('nilfgaard wins ties; game ends at zero gems', () {
-    final s = newGame(f1: 'nf');
-    add(s, 0, 'melee', 5);
-    add(s, 1, 'melee', 5);
-    s.apply({'type': 'endRound'}, 0, strict: false);
-    expect(s.p[0].gems, 1);
-    expect(s.p[1].gems, 2);
-    s.apply({'type': 'endRound'}, 0, strict: false);
-    expect(s.over, ['gameWon', 'B']);
-  });
+  group('solo', () {
+    GameState solo({String me = 'nr', String bot = 'mo'}) => GameState.create(
+          [Seat('Me', me), Seat('Bot', bot, bot: true)],
+          MatchRules(mode: 'solo'),
+          rnd: Random(1),
+        );
 
-  test('turn mode: actions alternate, both passing ends round', () {
-    final s = newGame(turns: true);
-    expect(s.apply({'type': 'add', 'pi': 1, 'row': 'melee', 'str': 3}, 1, strict: true), isNotNull);
-    add(s, 0, 'melee', 3, strict: true);
-    expect(s.turn, 1);
-    s.apply({'type': 'pass'}, 1, strict: true);
-    expect(s.turn, 0);
-    add(s, 0, 'melee', 4, strict: true);
-    expect(s.turn, 0, reason: 'opponent passed, turn stays');
-    s.apply({'type': 'pass'}, 0, strict: true);
-    expect(s.round, 2);
-    expect(s.p[1].gems, 1);
-    expect(s.turn, 0, reason: 'winner starts the next round by default');
-  });
+    test('opponent starts, weather gives it another turn, last turn after pass', () {
+      final s = solo();
+      expect(s.turn, 1);
+      act(s, 1, {'type': 'weather', 'k': 'melee'}, strict: false);
+      expect(s.turn, 1, reason: 'weather → opponent plays again');
+      add(s, 1, 'siege', 6);
+      expect(s.turn, 0);
+      add(s, 0, 'siege', 4);
+      expect(s.turn, 1);
+      add(s, 1, 'siege', 2);
+      act(s, 0, {'type': 'pass'}, strict: false);
+      expect(s.turn, 1);
+      expect(s.round, 1);
+      add(s, 1, 'melee', 3);
+      expect(s.round, 2, reason: 'opponent\'s last turn ends the round');
+      expect(s.sides[0].gems, 1);
+      expect(s.turn, 1, reason: 'opponent starts every round');
+    });
 
-  test('strict mode: cannot edit opponent cards, spy goes to opponent', () {
-    final s = newGame();
-    add(s, 0, 'melee', 4, strict: true);
-    final id = s.p[0].rows['melee']!.first.id;
-    expect(s.apply({'type': 'kill', 'id': id}, 1, strict: true), ['errNotYours']);
-    expect(s.apply({'type': 'add', 'pi': 0, 'row': 'melee', 'str': 4}, 1, strict: true), ['errSpyOnly']);
-    expect(s.apply({'type': 'add', 'pi': 0, 'row': 'melee', 'str': 4, 'ab': 'spy'}, 1, strict: true), isNull);
-    expect(s.p[0].rows['melee']!.last.owner, 1);
-  });
-
-  test('scoiatael chooses starter; monsters keep a unit; skellige revive', () {
-    final s = newGame(f0: 'st', f1: 'mo');
-    expect(s.choosing, 0);
-    expect(s.apply({'type': 'add', 'pi': 0, 'row': 'melee', 'str': 1}, 0, strict: true), isNotNull);
-    s.apply({'type': 'starter', 'who': 1}, 0, strict: true);
-    add(s, 1, 'melee', 4, strict: true);
-    add(s, 1, 'melee', 2, strict: true);
-    s.apply({'type': 'endRound'}, 0, strict: true, rnd: Random(1));
-    expect(s.p[1].units.length, 1);
-
-    final k = newGame(f0: 'sk');
-    add(k, 0, 'melee', 4);
-    add(k, 0, 'melee', 2);
-    add(k, 0, 'melee', 7);
-    add(k, 1, 'melee', 20);
-    k.apply({'type': 'endRound'}, 0, strict: false);
-    add(k, 0, 'melee', 1);
-    k.apply({'type': 'endRound'}, 0, strict: false);
-    expect(k.round, 3);
-    expect(k.p[0].units.length, 2);
-  });
-
-  test('json roundtrip', () {
-    final s = newGame();
-    add(s, 0, 'melee', 4, ab: 'bond');
-    s.apply({'type': 'weather', 'k': 'storm'}, 0, strict: false);
-    final r = GameState.decode(s.encode());
-    expect(r.encode(), s.encode());
-    expect(r.total(0), s.total(0));
+    test('scoiatael player goes first', () {
+      expect(solo(me: 'st').turn, 0);
+    });
   });
 }

@@ -278,8 +278,8 @@ class GameSession extends ChangeNotifier {
 
   bool get isNet => mode != SessionMode.local;
 
-  /// Whether this device may change cards on side [pi].
-  bool canEdit(int pi) => !isNet || pi == me;
+  /// Whether this device may change cards on [side].
+  bool canEdit(int side) => !isNet || side == state.sideOf(me);
 
   static Stream<Map<String, dynamic>> _drain(StreamIterator<Map<String, dynamic>> it) async* {
     while (await it.moveNext()) {

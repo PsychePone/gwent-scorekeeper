@@ -226,6 +226,17 @@ const _enStrings = <String, String>{
   'errNoTurns': 'Pass works only in turn mode',
   'errEndInTurns': 'In turn mode a round ends when both players pass',
   'errUnknown': 'Unknown action: {0}',
+  'errPicking': 'Pick factions for the next game first',
+  'errFactionLocked': 'That faction is locked for you',
+  'errBotPass': 'The virtual opponent never passes',
+  'soloLastTurn': 'The opponent plays its last turn',
+  'soloNrBonus': 'The opponent plays 2 cards in its first turn next round',
+  'soloLeaderCheck': 'You lead: reveal the top opponent leader card and apply it',
+  'tourGame': 'Game {0} starts',
+  'tourGameWon': '{0} wins the game ({1}:{2})',
+  'tourWon': 'Tournament won by {0}',
+  'tourPick': 'Pick factions for the next game',
+  'ffaGained': '{0}: +{1} ({2})',
 };
 
 const _plStrings = <String, String>{
@@ -412,4 +423,15 @@ const _plStrings = <String, String>{
   'errNoTurns': 'Pas działa tylko w trybie tur',
   'errEndInTurns': 'W trybie tur runda kończy się, gdy obaj spasują',
   'errUnknown': 'Nieznana akcja: {0}',
+  'errPicking': 'Najpierw wybierzcie frakcje na kolejną grę',
+  'errFactionLocked': 'Ta frakcja jest dla Ciebie zablokowana',
+  'errBotPass': 'Wirtualny przeciwnik nigdy nie pasuje',
+  'soloLastTurn': 'Przeciwnik rozgrywa ostatnią turę',
+  'soloNrBonus': 'Przeciwnik zagra 2 karty w swojej 1. turze następnej rundy',
+  'soloLeaderCheck': 'Prowadzisz: odkryj wierzchnią kartę dowódcy przeciwnika i zastosuj jej efekt',
+  'tourGame': 'Zaczyna się gra {0}',
+  'tourGameWon': 'Grę wygrywa {0} ({1}:{2})',
+  'tourWon': 'Turniej wygrywa {0}',
+  'tourPick': 'Wybierzcie frakcje na kolejną grę',
+  'ffaGained': '{0}: +{1} ({2})',
 };

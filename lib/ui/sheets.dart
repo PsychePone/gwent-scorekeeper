@@ -12,9 +12,9 @@ typedef Submit = void Function(Map<String, dynamic> action);
 const _strengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 15];
 
 GCard? _findCard(GameState g, int id) {
-  for (final p in g.p) {
+  for (final sd in g.sides) {
     for (final r in rowKeys) {
-      for (final c in p.rows[r]!) {
+      for (final c in sd.rows[r]!) {
         if (c.id == id) return c;
       }
     }
@@ -64,13 +64,15 @@ class _AddSheetState extends State<_AddSheet> {
   GameSession get s => widget.session;
   bool get editing => widget.edit != null;
 
+  int get mySide => s.state.sideOf(s.me);
+
   /// In network games a spy always lands on the opponent's side.
-  int get targetSide => s.isNet ? (ab == 'spy' ? 1 - s.me : s.me) : side;
+  int get targetSide => s.isNet ? (ab == 'spy' ? 1 - mySide : mySide) : side;
 
   Map<String, dynamic> _action() => {
         'type': editing ? 'edit' : 'add',
         if (editing) 'id': widget.edit!.id,
-        'pi': targetSide,
+        'side': targetSide,
         'row': row,
         'str': str,
         'ab': ab,
@@ -109,7 +111,7 @@ class _AddSheetState extends State<_AddSheet> {
             const SizedBox(height: 10),
             if (!s.isNet) ...[
               Label(t('side')),
-              Choice(options: {0: g.p[0].name, 1: g.p[1].name}, value: side, onChanged: (v) => setState(() => side = v)),
+              Choice(options: {0: g.sideName(0), 1: g.sideName(1)}, value: side, onChanged: (v) => setState(() => side = v)),
               const SizedBox(height: 8),
             ],
             Label(t('row')),
@@ -177,7 +179,7 @@ class _AddSheetState extends State<_AddSheet> {
                       final isSpy = r['ab'] == 'spy';
                       widget.submit({
                         'type': 'add',
-                        'pi': s.isNet ? (isSpy ? 1 - s.me : s.me) : side,
+                        'side': s.isNet ? (isSpy ? 1 - mySide : mySide) : side,
                         'row': r['row'] ?? row,
                         'str': r['str'],
                         'ab': r['ab'],
@@ -310,7 +312,7 @@ class _CardSheet extends StatelessWidget {
               ],
               const SizedBox(height: 10),
               TextButton(
-                onPressed: () => act({'type': 'rowScorch', 'pi': pi, 'row': c.row}),
+                onPressed: () => act({'type': 'rowScorch', 'side': pi, 'row': c.row}),
                 child: Text(t('rowScorchBtn')),
               ),
             ]),
@@ -330,7 +332,8 @@ Future<void> showGraveSheet(BuildContext context, {required GameSession session,
       builder: (_) => ListenableBuilder(
         listenable: session,
         builder: (context, _) {
-          final p = session.state.p[pi];
+          final g = session.state;
+          final p = g.sides[pi];
           final canRevive = session.canEdit(pi);
           return SafeArea(
             child: ConstrainedBox(
@@ -339,7 +342,7 @@ Future<void> showGraveSheet(BuildContext context, {required GameSession session,
                 shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 children: [
-                  Text(t('graveTitle', [p.name]), style: G.display.copyWith(fontSize: 24)),
+                  Text(t('graveTitle', [g.sideName(pi)]), style: G.display.copyWith(fontSize: 24)),
                   const SizedBox(height: 10),
                   if (p.grave.isEmpty) Text(t('empty'), style: const TextStyle(color: G.muted)),
                   for (var i = 0; i < p.grave.length; i++)
@@ -356,7 +359,7 @@ Future<void> showGraveSheet(BuildContext context, {required GameSession session,
                           ),
                           trailing: canRevive
                               ? TextButton(
-                                  onPressed: () => session.act({'type': 'revive', 'pi': pi, 'i': i}, actor: pi),
+                                  onPressed: () => session.act({'type': 'revive', 'side': pi, 'i': i}, actor: g.seatsOn(pi).first),
                                   child: Text(t('revive')),
                                 )
                               : null,
