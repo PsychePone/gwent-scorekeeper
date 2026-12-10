@@ -1027,19 +1027,28 @@ class _MusterSheetState extends State<_MusterSheet> {
         ],
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: [
+          // Plain "add one" buttons; a badge shows how many of that strength
+          // are already in this row, so nothing looks pre-selected.
           for (final n in _strengths.where((n) => n > 0))
-            SizedBox(
-              width: 46,
-              height: 40,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  foregroundColor: n == widget.defaultStr ? G.gold : G.ink,
-                  side: BorderSide(color: n == widget.defaultStr ? G.gold : G.row),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            Badge(
+              isLabelVisible: here.any((i) => cards[i]['s'] == n),
+              label: Text('${here.where((i) => cards[i]['s'] == n).length}'),
+              backgroundColor: G.gold,
+              textColor: G.cardInk,
+              offset: const Offset(4, -4),
+              child: SizedBox(
+                width: 46,
+                height: 40,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    foregroundColor: G.ink,
+                    side: const BorderSide(color: G.row),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () => setState(() => cards.add({'s': n, 'r': r})),
+                  child: Text('+$n', style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
-                onPressed: () => setState(() => cards.add({'s': n, 'r': r})),
-                child: Text('+$n', style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             ),
         ]),

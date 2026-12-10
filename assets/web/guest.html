@@ -34,6 +34,8 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .grid .gi{width:42px;height:42px;object-fit:contain}.grid .gn{font-size:34px;line-height:42px;text-align:center;color:var(--mut)}.grid button.on .gn{color:var(--gold)}.g4 button{font-size:11px}
 .abx{font-size:13px;margin:8px 2px 6px}
 .hn:not(.on) .ic{opacity:.4}
+.seg button.pc{background:var(--card);color:var(--cink);font-weight:700}
+.seg button.pb{position:relative}.pb i{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:9px;background:var(--gold);color:var(--cink);font:700 11px/18px system-ui,sans-serif;font-style:normal;text-align:center;padding:0 4px}
 .herot{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 14px;border-radius:12px;background:var(--wood);border:1.5px solid transparent}
 .herot.on{border-color:var(--gold);background:var(--row)}
 .herot .hi{width:30px;height:30px;object-fit:contain;font-size:26px;color:var(--mut);text-align:center;line-height:30px}.herot.on .hi{color:var(--gold)}
@@ -298,8 +300,8 @@ function tileHTML(attr,title,sub,on){return`<button class="opt${on?' on':''}" ${
 function drawMuster(){const f=form,order=[f.row,...ROWS.filter(r=>r!==f.row)];
   sheet(`<h2>${esc(t('musterTitle'))}</h2><p class="muted">${esc(t('musterHelp'))}</p>`+order.map(r=>{const here=f.pulled.map((x,i)=>[x,i]).filter(([x])=>x.r===r);
     return`<div class="pl" style="margin:8px 0"><b>${esc(t('row.'+r))}</b>${here.length?` <span style="color:var(--gold)">${here.length} · Σ ${here.reduce((a,[x])=>a+x.s,0)}</span>`:''}
-    ${here.length?`<div class="seg" style="margin-top:8px">${here.map(([x,i])=>`<button data-unpull="${i}" class="on">${x.s} ✕</button>`).join('')}</div>`:''}
-    <div class="seg nums" style="margin-top:8px">${NUMS.filter(n=>n>0).map(n=>`<button data-pull="${n}" data-prow="${r}" style="${n===f.str?'color:var(--gold)':''}">+${n}</button>`).join('')}</div></div>`}).join('')
+    ${here.length?`<div class="seg" style="margin-top:8px">${here.map(([x,i])=>`<button data-unpull="${i}" class="pc">${x.s} ✕</button>`).join('')}</div>`:''}
+    <div class="seg nums" style="margin-top:8px">${NUMS.filter(n=>n>0).map(n=>`<button data-pull="${n}" data-prow="${r}" class="pb">+${n}${(c=>c?`<i>${c}</i>`:'')(here.filter(([x])=>x.s===n).length)}</button>`).join('')}</div></div>`}).join('')
     +`<div class="go"><button class="sec" data-mback="1">${esc(t('cancel'))}</button><button class="pri" data-mdone="1">${esc(f.pulled.length?t('musterAddAll',[String(f.pulled.length+1)]):t('musterSkip'))}</button></div>`,{k:'add'})}
 function drawAdd(){const f=form;
   if(f.view==='muster'){drawMuster();return}
