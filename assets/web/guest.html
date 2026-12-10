@@ -269,14 +269,21 @@ $('sh').onclick=e=>{if(e.target.id==='sh')close()};
 function refreshSheet(){if(!sheetKind)return;if(sheetKind.k==='card')cardSheet(sheetKind.id,true);else if(sheetKind.k==='grave')graveSheet(sheetKind.pi);else if(sheetKind.k==='ldr')leaderSheet(sheetKind.seat)}
 
 function recents(){try{return JSON.parse(store.get('recents','[]'))}catch(e){return[]}}
-function pushRecent(a){const key=x=>[x.name,x.str,x.ab,x.hero].join('|');const r=recents().filter(x=>key(x)!==key(a));r.unshift({name:a.name,str:a.str,ab:a.ab,hero:a.hero,row:a.row});store.set('recents',JSON.stringify(r.slice(0,12)))}
+function pushRecent(a){const key=x=>[x.name,x.str,x.ab,x.hero,JSON.stringify(x.extra||null)].join('|');const r=recents().filter(x=>key(x)!==key(a));r.unshift({name:a.name,str:a.str,ab:a.ab,hero:a.hero,row:a.row,...(a.extra?{extra:a.extra}:{})});store.set('recents',JSON.stringify(r.slice(0,12)))}
 
 function addSheet(row,card){form=card?{edit:card.id,row:card.r,str:card.s,ab:card.a,hero:card.h,name:card.n,spy:null,sum:card.sum||{...SUMMON.summonCow},ts:card.ts,ta:card.ta}
   :{row,str:+store.get('lastStr','4'),ab:'none',hero:false,name:'',spy:null,sum:{...SUMMON.summonCow},ts:null,ta:null,count:1,pulled:[],prow:row};drawAdd()}
 const WXD=['melee','ranged','siege','storm','clear'];
 function tabsHTML(){return form.edit?'':`<div class="seg" style="margin:10px 0 4px">${[['tabUnit',0],['tabSpecial',1],['tabWeather',2]].map(([k,i])=>`<button data-tab="${i}" class="${(form.tab||0)===i?'on':''}" style="flex:1">${esc(t(k))}</button>`).join('')}</div>`}
 function tileHTML(attr,title,sub,on){return`<button class="opt${on?' on':''}" ${attr}><b>${esc(title)}${on?' · '+esc(t('activeTag')):''}</b><span>${esc(sub)}</span></button>`}
+function drawMuster(){const f=form,order=[f.row,...ROWS.filter(r=>r!==f.row)];
+  sheet(`<h2>${esc(t('musterTitle'))}</h2><p class="muted">${esc(t('musterHelp'))}</p>`+order.map(r=>{const here=f.pulled.map((x,i)=>[x,i]).filter(([x])=>x.r===r);
+    return`<div class="pl" style="margin:8px 0"><b>${esc(t('row.'+r))}</b>${here.length?` <span style="color:var(--gold)">${here.length} · Σ ${here.reduce((a,[x])=>a+x.s,0)}</span>`:''}
+    ${here.length?`<div class="seg" style="margin-top:8px">${here.map(([x,i])=>`<button data-unpull="${i}" class="on">${x.s} ✕</button>`).join('')}</div>`:''}
+    <div class="seg nums" style="margin-top:8px">${NUMS.filter(n=>n>0).map(n=>`<button data-pull="${n}" data-prow="${r}" style="${n===f.str?'color:var(--gold)':''}">+${n}</button>`).join('')}</div></div>`}).join('')
+    +`<div class="go"><button class="sec" data-mback="1">${esc(t('cancel'))}</button><button class="pri" data-mdone="1">${esc(f.pulled.length?t('musterAddAll',[String(f.pulled.length+1)]):t('musterSkip'))}</button></div>`,{k:'add'})}
 function drawAdd(){const f=form;
+  if(f.view==='muster'){drawMuster();return}
   if(f.tab===1){const P=G.sides[MY()];
     if(f.pick){const units=[];ROWS.forEach(r=>rowValues(MY(),r).forEach(x=>{if(!x.c.h&&x.c.a!=='decoy')units.push(x)}));
       sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<p>${esc(t('decoyPick'))}</p><div class="seg">${units.map(x=>`<button data-decoy="${x.c.id}">${esc(label(x.c))} ${x.v}</button>`).join('')||`<span class="muted">${esc(t('noUnits'))}</span>`}</div>`,{k:'add'});return}
@@ -296,11 +303,11 @@ function drawUnit(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   ${f.ab==='spy'?(opps.length>1?`<div class="lab">${esc(t('spyTarget'))}</div><div class="seg">${opps.map(o=>`<button data-f="spy" data-v="${o}" class="${(f.spy??opps[0])===o?'on':''}">${esc(sideName(o))}</button>`).join('')}</div>`:`<p class="muted" style="color:var(--gold)">${esc(t('spyHint'))}</p>`):''}
   ${f.ab==='summon'?`<div class="lab">${esc(t('summonPreset'))}</div><div class="seg">${Object.keys(SUMMON).map(k=>`<button data-f="sum" data-v="${k}" class="${f.sum.n===SUMMON[k].n?'on':''}">${esc(t(k))}</button>`).join('')}</div>`:''}
   ${f.ab==='berserker'?`<div class="lab">${esc(t('berserkPreset'))}</div><div class="seg"><button data-f="bz" data-v="14" class="${(f.ts??(f.str<=2?8:14))===14?'on':''}">${esc(t('berserkBig'))}</button><button data-f="bz" data-v="8" class="${(f.ts??(f.str<=2?8:14))===8?'on':''}">${esc(t('berserkYoung'))}</button></div>`:''}
-  ${f.ab==='muster'&&!f.edit?`<div class="lab">${esc(t('musterPulled'))}</div><div class="seg">${NUMS.filter(n=>n>0).map(n=>`<button data-pull="${n}">+${n}</button>`).join('')}</div><div class="lab">${esc(t('musterRow'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="prow" data-v="${r}" class="${f.prow===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div>${f.pulled.length?`<div class="seg" style="margin-top:8px">${f.pulled.map((x,i)=>`<button data-unpull="${i}" class="on">${x.s} · ${esc(t('row.'+x.r))} ✕</button>`).join('')}</div>`:''}`:''}
   ${f.edit?'':`<div class="lab">${esc(t('count'))}</div><div class="seg">${[1,2,3,4,5].map(n=>`<button data-f="count" data-v="${n}" class="${f.count===n?'on':''}">×${n}</button>`).join('')}</div>`}
   <div class="lab">${esc(t('nameOpt'))}</div><input id="fName" maxlength="24" value="${esc(f.name)}">
-  ${rc.length?`<div class="lab">${esc(t('recent'))}</div><div class="seg">${rc.map((r,i)=>`<button data-rec="${i}">${esc(r.name||t('card'))} ${r.str}${r.ab!=='none'?' · '+esc(t('ab.'+r.ab)):''}${r.hero?' ★':''}</button>`).join('')}</div>`:''}
+  ${rc.length?`<div class="lab">${esc(t('recent'))}</div><div class="seg">${rc.map((r,i)=>`<button data-rec="${i}">${esc(r.name||t('card'))} ${r.str}${r.extra?' + '+r.extra.map(x=>x.s).join(','):''}${r.ab!=='none'?' · '+esc(t('ab.'+r.ab)):''}${r.hero?' ★':''}</button>`).join('')}</div>`:''}
   <div class="go">${f.edit?`<button class="sec" data-x>${esc(t('cancel'))}</button><button class="pri" data-save>${esc(t('save'))}</button>`:`<button class="sec" data-more>${esc(t('addMore'))}</button><button class="pri" data-ok>${esc(t('add'))}</button>`}</div>`,{k:'add'})}
+function finishAdd(after){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));if(after==='ok')close();else{form.name='';form.pulled=[];form.count=1;drawAdd()}}
 function formAction(){const f=form,opps=OPPS();const a={type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),side:f.ab==='spy'?(f.spy??opps[0]):MY(),row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()};
   if(f.ab==='summon')a.sum=f.sum;if(f.ab==='berserker'){a.ts=f.ts;a.ta=f.ta}
   if(!f.edit&&f.count>1)a.count=f.count;if(!f.edit&&f.ab==='muster'&&f.pulled.length)a.extra=f.pulled.slice();return a}
@@ -331,15 +338,17 @@ $('pn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)re
   if(d.f){const f=form;if(d.f==='hero')f.hero=!f.hero;else if(d.f==='str')f.str=+d.v;else if(d.f==='count')f.count=+d.v;else if(d.f==='spy')f.spy=+d.v;
     else if(d.f==='sum')f.sum={...SUMMON[d.v]};else if(d.f==='bz'){f.ts=+d.v;f.ta=d.v==='8'?'bond':'morale';if(d.v==='8'&&f.str>2)f.str=2;if(d.v==='14'&&f.str<=2)f.str=4}
     else f[d.f]=d.v;drawAdd();return}
-  if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',side:r.ab==='spy'?OPPS()[0]:MY(),row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||''});close();return}
-  if(d.pull){form.pulled.push({s:+d.pull,r:form.prow});drawAdd();return}
+  if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',side:r.ab==='spy'?OPPS()[0]:MY(),row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||'',...(r.extra?{extra:r.extra}:{})});close();return}
+  if(d.pull){form.pulled.push({s:+d.pull,r:d.prow||form.row});drawAdd();return}
+  if(d.mback){form.view=null;form.pulled=[];drawAdd();return}
+  if(d.mdone){form.view=null;finishAdd(form.after);return}
   if(d.unpull!=null){form.pulled.splice(+d.unpull,1);drawAdd();return}
   if(d.tab!=null){form.tab=+d.tab;form.pick=false;drawAdd();return}
   if(d.sp){act({type:d.sp,row:form.row});close();return}
   if(d.sc){act({type:'scorch'});close();return}
   if(d.pickdecoy){form.pick=true;drawAdd();return}
   if(d.wxp){act({type:'weather',k:d.wxp});close();return}
-  if('ok' in d||'more' in d){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));if('ok' in d)close();else{form.name='';form.pulled=[];form.count=1;drawAdd()}return}
+  if('ok' in d||'more' in d){const after='ok' in d?'ok':'more';if(form.ab==='muster'&&!form.edit){form.after=after;form.pulled=[];form.view='muster';drawAdd()}else finishAdd(after);return}
   if('save' in d){act(formAction());close();return}
   if(d.edit){const fc=findCard(+d.edit);if(fc)addSheet(fc.r,fc.c);return}
   if(d.dup){act({type:'dup',id:+d.dup});return}

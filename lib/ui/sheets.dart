@@ -91,7 +91,6 @@ class AddCardPanelState extends State<AddCardPanel> {
   // Several cards in one move: identical copies, or cards pulled by Muster.
   int count = 1;
   final List<Map<String, dynamic>> pulled = [];
-  late String pullRow = widget.row;
   late String? toAb = widget.edit?.toAbility;
 
   static int _lastStr = 4;
@@ -127,7 +126,15 @@ class AddCardPanelState extends State<AddCardPanel> {
         if (!editing && ab == 'muster' && pulled.isNotEmpty) 'extra': [...pulled],
       };
 
-  void _submit({bool close = true}) {
+  Future<void> _submit({bool close = true}) async {
+    // Muster: after Add, ask which cards came from the deck and where.
+    if (ab == 'muster' && !editing) {
+      final res = await showMusterDialog(context, initial: const [], defaultStr: str, row: row);
+      if (res == null || !mounted) return;
+      pulled
+        ..clear()
+        ..addAll(res);
+    }
     final a = _action();
     _lastStr = str;
     widget.submit(a);
@@ -255,7 +262,8 @@ class AddCardPanelState extends State<AddCardPanel> {
       const SizedBox(height: 8),
       Label(t('perks')),
       Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final k in abilityKeys) _chip(t('ab.$k'), abilityIcon(k), ab == k, () => setState(() => ab = k)),
+        for (final k in abilityKeys)
+          _chip(t('ab.$k'), abilityIcon(k), ab == k, () => setState(() => ab = k)),
         FilterChip(
           avatar: Icon(heroIcon, size: 18, color: hero ? G.gold : G.muted),
           label: Text(t('hero')),
@@ -279,7 +287,6 @@ class AddCardPanelState extends State<AddCardPanel> {
       ],
       if (ab == 'summon') ..._summonFields(),
       if (ab == 'berserker') ..._berserkFields(),
-      if (ab == 'muster' && !editing) ..._musterFields(),
       if (!editing) ...[
         const SizedBox(height: 8),
         Label(t('count')),
@@ -295,7 +302,8 @@ class AddCardPanelState extends State<AddCardPanel> {
           for (final r in recents)
             ActionChip(
               avatar: Icon(r['hero'] == true ? heroIcon : abilityIcon((r['ab'] ?? 'none') as String), size: 16),
-              label: Text('${(r['name'] as String?)?.isNotEmpty == true ? '${r['name']} ' : ''}${r['str']}'),
+              label: Text('${(r['name'] as String?)?.isNotEmpty == true ? '${r['name']} ' : ''}${r['str']}'
+                  '${r['extra'] != null ? ' + ${((r['extra']) as List).map((e) => e['s']).join(',')}' : ''}'),
               onPressed: () {
                 final isSpy = r['ab'] == 'spy';
                 widget.submit({
@@ -307,6 +315,7 @@ class AddCardPanelState extends State<AddCardPanel> {
                   'ab': r['ab'],
                   'hero': r['hero'],
                   'name': r['name'] ?? '',
+                  if (r['extra'] != null) 'extra': r['extra'],
                 });
                 Navigator.of(context).pop();
               },
@@ -478,35 +487,6 @@ class AddCardPanelState extends State<AddCardPanel> {
             onSelected: (v) => setState(() => summon['h'] = v),
           ),
         ]),
-      ];
-
-  List<Widget> _musterFields() => [
-        const SizedBox(height: 8),
-        Label(t('musterPulled')),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final n in _strengths.where((n) => n > 0))
-            ActionChip(
-              label: Text('+$n', style: const TextStyle(fontWeight: FontWeight.w700)),
-              onPressed: () => setState(() => pulled.add({'s': n, 'r': pullRow})),
-            ),
-        ]),
-        const SizedBox(height: 6),
-        Label(t('musterRow')),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), pullRow == r, () => setState(() => pullRow = r)),
-        ]),
-        if (pulled.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            for (var i = 0; i < pulled.length; i++)
-              InputChip(
-                avatar: Icon(rowIcon(pulled[i]['r'] as String), size: 16),
-                label: Text('${pulled[i]['s']}'),
-                onDeleted: () => setState(() => pulled.removeAt(i)),
-              ),
-            TextButton(onPressed: () => setState(pulled.clear), child: Text(t('clear'))),
-          ]),
-        ],
       ];
 
   List<Widget> _berserkFields() => [
@@ -827,6 +807,133 @@ class TournamentPicker extends StatelessWidget {
             const SizedBox(height: 10),
           ],
         if (waiting.isNotEmpty) Text(t('waitPick', [waiting.join(', ')]), style: const TextStyle(color: G.muted)),
+      ]),
+    );
+  }
+}
+
+// ---------------- Muster ----------------
+
+/// "3× 4 close combat, 1× 5 siege"
+String musterSummary(List<Map<String, dynamic>> cards) {
+  final parts = <String>[];
+  for (final r in rowKeys) {
+    final byStr = <int, int>{};
+    for (final c in cards.where((c) => c['r'] == r)) {
+      byStr[c['s'] as int] = (byStr[c['s'] as int] ?? 0) + 1;
+    }
+    if (byStr.isEmpty) continue;
+    parts.add('${byStr.entries.map((e) => '${e.value}× ${e.key}').join(', ')} · ${t('row.$r')}');
+  }
+  return parts.join('   ');
+}
+
+/// Dialog for the cards a Muster card pulls from the deck, row by row.
+Future<List<Map<String, dynamic>>?> showMusterDialog(BuildContext context,
+        {required List<Map<String, dynamic>> initial, required int defaultStr, required String row}) =>
+    showModalBottomSheet<List<Map<String, dynamic>>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _MusterSheet(initial: initial, defaultStr: defaultStr, row: row),
+    );
+
+class _MusterSheet extends StatefulWidget {
+  final List<Map<String, dynamic>> initial;
+  final int defaultStr;
+
+  /// Row of the Muster card itself; its lane is listed first.
+  final String row;
+  const _MusterSheet({required this.initial, required this.defaultStr, required this.row});
+  @override
+  State<_MusterSheet> createState() => _MusterSheetState();
+}
+
+class _MusterSheetState extends State<_MusterSheet> {
+  late final List<Map<String, dynamic>> cards = [for (final c in widget.initial) {...c}];
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(abilityIcon('muster'), color: G.gold),
+            const SizedBox(width: 10),
+            Expanded(child: Text(t('musterTitle'), style: G.display.copyWith(fontSize: 26))),
+          ]),
+          const SizedBox(height: 6),
+          Text(t('musterHelp'), style: const TextStyle(color: G.muted)),
+          const SizedBox(height: 12),
+          for (final r in [widget.row, ...rowKeys.where((r) => r != widget.row)]) _lane(r),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: G.ink),
+                onPressed: cards.isEmpty ? null : () => setState(cards.clear),
+                child: Text(t('clear')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(cards),
+                child: Text(cards.isEmpty ? t('musterSkip') : t('musterAddAll', ['${cards.length + 1}'])),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _lane(String r) {
+    final here = [for (var i = 0; i < cards.length; i++) if (cards[i]['r'] == r) i];
+    final sum = here.fold<int>(0, (a, i) => a + (cards[i]['s'] as int));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: G.wood, borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(rowIcon(r), size: 20, color: G.gold),
+          const SizedBox(width: 8),
+          Expanded(child: Text(t('row.$r'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+          if (here.isNotEmpty) Text('${here.length} · Σ $sum', style: const TextStyle(color: G.gold)),
+        ]),
+        if (here.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final i in here)
+              InputChip(
+                label: Text('${cards[i]['s']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                backgroundColor: G.parchment,
+                labelStyle: const TextStyle(color: G.cardInk),
+                deleteIconColor: G.cardInk,
+                onDeleted: () => setState(() => cards.removeAt(i)),
+              ),
+          ]),
+        ],
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final n in _strengths.where((n) => n > 0))
+            SizedBox(
+              width: 46,
+              height: 40,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  foregroundColor: n == widget.defaultStr ? G.gold : G.ink,
+                  side: BorderSide(color: n == widget.defaultStr ? G.gold : G.row),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () => setState(() => cards.add({'s': n, 'r': r})),
+                child: Text('+$n', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ),
+        ]),
       ]),
     );
   }

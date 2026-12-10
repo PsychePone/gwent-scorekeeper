@@ -72,9 +72,9 @@ class Prefs {
   }
 
   static void pushRecent(Map<String, dynamic> c) {
-    String key(Map<String, dynamic> x) => '${x['name']}|${x['str']}|${x['ab']}|${x['hero']}';
+    String key(Map<String, dynamic> x) => '${x['name']}|${x['str']}|${x['ab']}|${x['hero']}|${x['extra']}';
     final list = recents.where((x) => key(x) != key(c)).toList()
-      ..insert(0, {'name': c['name'], 'str': c['str'], 'ab': c['ab'], 'hero': c['hero'], 'row': c['row']});
+      ..insert(0, {'name': c['name'], 'str': c['str'], 'ab': c['ab'], 'hero': c['hero'], 'row': c['row'], if (c['extra'] != null) 'extra': c['extra']});
     _p.setString('recents', jsonEncode(list.take(12).toList()));
   }
 
