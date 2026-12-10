@@ -424,12 +424,12 @@ void main() {
   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
   const uS=gl.getUniformLocation(pr,'uSize'),uT=gl.getUniformLocation(pr,'uTime'),uK=gl.getUniformLocation(pr,'uKind');
   const still=matchMedia('(prefers-reduced-motion: reduce)').matches,t0=performance.now();
-  function frame(){const t=still?3:(performance.now()-t0)/1000;
-    document.querySelectorAll('canvas.fx').forEach(c=>{const s=Math.min(devicePixelRatio||1,1.5),w=Math.round(c.clientWidth*s),h=Math.round(c.clientHeight*s);if(!w||!h)return;
+  let last=0;
+  function frame(now){requestAnimationFrame(frame);if(now-last<33)return;last=now;const t=still?3:(performance.now()-t0)/1000;
+    document.querySelectorAll('canvas.fx').forEach(c=>{const s=1,w=Math.round(c.clientWidth*s),h=Math.round(c.clientHeight*s);if(!w||!h)return;
       if(c.width!==w||c.height!==h){c.width=w;c.height=h}cv.width=w;cv.height=h;gl.viewport(0,0,w,h);
       gl.uniform2f(uS,w,h);gl.uniform1f(uT,t);gl.uniform1f(uK,{melee:0,ranged:1,siege:2}[c.dataset.k]);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-      const x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(cv,0,0)});
-    requestAnimationFrame(frame)}
+      const x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(cv,0,0)})}
   requestAnimationFrame(frame);return{ok:true}})();
 buildEng();
 function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),P=G.sides[pi],horn=P.horn[r],mard=P.mard&&P.mard[r];

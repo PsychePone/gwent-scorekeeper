@@ -37,6 +37,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     // drop the connection.
     WakelockPlus.enable().catchError((_) {});
     _save();
+    _maybeChooser();
   }
 
   @override
@@ -68,6 +69,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void _onChange() {
     if (!mounted) return;
     setState(() {});
+    _maybeChooser();
     _save();
     final m = ScaffoldMessenger.of(context);
     if (s.errorSeq != _errSeq) {
@@ -185,7 +187,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   if (offline.isNotEmpty)
                     _banner(t('offlinePlayers', [offline.map((i) => g.seats[i].name).join(', ')]), Icons.wifi_off),
                   if (g.tour?.picking ?? false) TournamentPicker(session: s),
-                  if (g.choosing != null) _chooser(),
+                  if (g.choosing != null && s.isNet && g.choosing != s.me)
+                    _banner(t('waitChooser', [g.seats[g.choosing!].name]), Icons.hourglass_empty),
                   if (g.isSolo && g.turn == 1 && g.over == null) _banner(t('soloBotTurn'), Icons.style_outlined),
                   for (final o in opponents) ..._sideBlock(o, top: true),
                   _weather(),
@@ -230,24 +233,74 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         ]),
       );
 
-  Widget _chooser() {
-    final c = g.choosing!;
-    final mine = !s.isNet || c == s.me;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: G.row, borderRadius: BorderRadius.circular(10), border: Border.all(color: G.gold)),
-      child: mine
-          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${g.seats[c].name}: ${t('chooseStarter')}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (var i = 0; i < g.seats.length; i++)
-                  FilledButton(onPressed: () => act({'type': 'starter', 'who': i}, actor: c), child: Text(g.seats[i].name)),
-              ]),
-            ])
-          : Text(t('waitChooser', [g.seats[c].name])),
-    );
+  bool _chooserOpen = false;
+
+  /// Choosing who starts is the only thing that can happen at that moment,
+  /// so the chooser gets a dialog instead of a banner somewhere on the board.
+  void _maybeChooser() {
+    final c = g.choosing;
+    if (c == null || _chooserOpen || (s.isNet && c != s.me)) return;
+    _chooserOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => ListenableBuilder(
+          listenable: s,
+          builder: (ctx, _) {
+            final who = g.choosing;
+            if (who == null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop();
+              });
+              return const SizedBox();
+            }
+            return Dialog(
+              backgroundColor: G.wood,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              clipBehavior: Clip.antiAlias,
+              child: DecoratedBox(
+                decoration: Wood.panel(border: G.gold),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(children: [
+                      factionGlyph(g.seats[who].faction, size: 30),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(t('chooseStarter'), style: G.display.copyWith(fontSize: 24))),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text(g.seats[who].name, style: const TextStyle(color: G.muted)),
+                    const SizedBox(height: 16),
+                    for (var i = 0; i < g.seats.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 52),
+                            backgroundColor: G.row,
+                            foregroundColor: G.ink,
+                            side: const BorderSide(color: G.gold),
+                          ),
+                          onPressed: () => act({'type': 'starter', 'who': i}, actor: who),
+                          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            factionGlyph(g.seats[i].faction, size: 22),
+                            const SizedBox(width: 10),
+                            Text(g.seats[i].name),
+                          ]),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      _chooserOpen = false;
+      if (mounted) _maybeChooser();
+    });
   }
 
   /// Active weather between the two halves of the table. Weather cards are

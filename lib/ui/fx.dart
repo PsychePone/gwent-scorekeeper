@@ -225,6 +225,32 @@ class _EngraveMask {
   }
 }
 
+/// Passes on an animation's ticks at most [fps] times a second, so
+/// shader effects don't redraw at the display's full refresh rate.
+class _Throttle extends ChangeNotifier {
+  final Animation<double> anim;
+  final double fps;
+  final double span;
+  double _last = -1;
+  _Throttle(this.anim, this.fps, this.span) {
+    anim.addListener(_tick);
+  }
+  double get seconds => anim.value * span;
+  void _tick() {
+    final now = seconds;
+    if (now < _last || now - _last >= 1 / fps) {
+      _last = now;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    anim.removeListener(_tick);
+    super.dispose();
+  }
+}
+
 /// Weather over a row: frost (close combat), fog (ranged), rain (siege).
 class WeatherFx extends StatefulWidget {
   final String row;
@@ -236,6 +262,7 @@ class WeatherFx extends StatefulWidget {
 class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMixin {
   static Future<ui.FragmentProgram?>? _program;
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
+  late final _Throttle _tick = _Throttle(_c, 30, 60);
   ui.FragmentShader? _shader;
 
   @override
@@ -260,6 +287,7 @@ class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMix
 
   @override
   void dispose() {
+    _tick.dispose();
     _c.dispose();
     _shader?.dispose();
     super.dispose();
@@ -272,7 +300,7 @@ class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMix
       child: RepaintBoundary(
         child: CustomPaint(
           painter: _shader != null
-              ? _ShaderPainter(_shader!, _c, kind)
+              ? _ShaderPainter(_shader!, _tick, kind)
               : switch (widget.row) {
                   'melee' => _FrostPainter(_c),
                   'ranged' => _FogPainter(_c),
@@ -287,18 +315,30 @@ class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMix
 
 class _ShaderPainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final Animation<double> t;
+  final _Throttle t;
   final double kind;
   _ShaderPainter(this.shader, this.t, this.kind) : super(repaint: t);
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Rendered at logical-pixel resolution (a third of the screen's pixels in
+    // each direction on most phones) and scaled up: the effects are soft, and
+    // this keeps them cheap.
+    final w = size.width.ceil(), h = size.height.ceil();
+    if (w <= 0 || h <= 0) return;
     shader
-      ..setFloat(0, size.width)
-      ..setFloat(1, size.height)
-      ..setFloat(2, t.value * 60)
+      ..setFloat(0, w.toDouble())
+      ..setFloat(1, h.toDouble())
+      ..setFloat(2, t.seconds)
       ..setFloat(3, kind);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+    final rec = ui.PictureRecorder();
+    Canvas(rec).drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..shader = shader);
+    final pic = rec.endRecording();
+    final img = pic.toImageSync(w, h);
+    pic.dispose();
+    canvas.drawImageRect(img, Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.low);
+    img.dispose();
   }
 
   @override
@@ -485,6 +525,7 @@ class RubyGem extends StatefulWidget {
 class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
   static Future<ui.FragmentProgram?>? _program;
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
+  late final _Throttle _tick = _Throttle(_c, 12, 60);
   ui.FragmentShader? _shader;
 
   @override
@@ -508,6 +549,7 @@ class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _tick.dispose();
     _c.dispose();
     _shader?.dispose();
     super.dispose();
@@ -537,14 +579,14 @@ class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
       );
     }
     return RepaintBoundary(
-      child: CustomPaint(size: Size.square(s), painter: _GemPainter(_shader!, _c, widget.lit)),
+      child: CustomPaint(size: Size.square(s), painter: _GemPainter(_shader!, _tick, widget.lit)),
     );
   }
 }
 
 class _GemPainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final Animation<double> t;
+  final _Throttle t;
   final bool lit;
   _GemPainter(this.shader, this.t, this.lit) : super(repaint: t);
 
@@ -553,7 +595,7 @@ class _GemPainter extends CustomPainter {
     shader
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
-      ..setFloat(2, t.value * 60)
+      ..setFloat(2, t.seconds)
       ..setFloat(3, lit ? 1 : 0);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }

@@ -3,6 +3,9 @@
 #version 460 core
 #include <flutter/runtime_effect.glsl>
 
+// Phones default to mediump, which turns the hash noise blocky.
+precision highp float;
+
 uniform vec2 uSize;
 uniform float uTime;
 uniform float uLit;
