@@ -117,10 +117,9 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
   <div class="wrap" id="board"></div>
 </section>
 <nav class="bar" id="bar" hidden>
-  <button class="pri" id="bAdd"></button>
-  <button id="bScorch"></button>
-  <button id="bPass"></button>
-  <button id="bUndo"></button>
+  <button class="pri" id="bAdd" style="flex:3"></button>
+  <button id="bPass" style="flex:2"></button>
+  <button id="bUndo" aria-label="Undo" style="flex:0 0 56px">&#8630;</button>
 </nav>
 
 <div class="sh" id="sh"><div class="pn" id="pn"></div></div>
@@ -242,23 +241,23 @@ function render(){if(!G)return;
   if(G.tour&&G.tour.picking){const tr=G.tour;
     top+=`<div class="banner"><h2 style="font-size:22px">${esc(t('pickTitle',[String(tr.game+1)]))}</h2>`+(tr.picks[ME]==null?`<p>${esc(t('pickFor',[G.seats[ME].name]))}</p><div class="seg">${FACS.filter(f=>!tr.won[ME].includes(f)&&!(ME===tr.last&&f===G.seats[ME].f)).map(f=>`<button class="pri" data-pick="${f}">${esc(t('f.'+f))}</button>`).join('')}</div>`:`<p class="muted">${esc(t('waitPick',[G.seats.filter((x,i)=>tr.picks[i]==null).map(x=>x.name).join(', ')]))}</p>`)+`</div>`}
   $('board').innerHTML=top+OPPS().map(o=>plHTML(o)+[...ROWS].reverse().map(r=>rowHTML(o,r)).join('')).join('<div style="height:8px"></div>')
-    +`<div class="wx">${Object.entries(wx).map(([k,on])=>`<button data-wx="${k}" class="${on?'on':''}">${esc(t('wx.'+k))}</button>`).join('')}</div>`
+    +`<div class="wx" data-wxtab="1">${(wx.storm?['storm']:[]).concat(['melee','ranged','siege'].filter(k=>wx[k]&&!(wx.storm&&k!=='melee'))).map(k=>`<button class="on" data-wxtab="1">${esc(t('wx.'+k))}</button>`).join('')||`<span class="muted">☀</span>`}</div>`
     +ROWS.map(r=>rowHTML(MY(),r)).join('')+plHTML(MY());
   $('rc').hidden=!!(ws&&ws.readyState===1);
-  $('bAdd').textContent=t('addCard');$('bScorch').textContent=t('scorch');
-  $('bPass').textContent=turnsOn()?t('pass'):t('endRound');$('bUndo').textContent=t('undo');
+  $('bAdd').textContent=t('playCard');$('bUndo').title=t('undo');
+  $('bPass').textContent=turnsOn()?t('pass'):t('endRound');
   if(G.msgSeq!==lastSeq){if(lastSeq>=0&&G.msg.length){toast(tms(G.msg));const rnd=G.msg.filter(m=>['monstersKeep','skelligeRevive','invaderRandom'].includes(m[0]));if(rnd.length)overlay(`<p style="font-size:18px">${esc(tms(rnd))}</p><button class="pri" id="ovOk">OK</button>`),$('ovOk').onclick=()=>overlay('')}lastSeq=G.msgSeq}
   refreshSheet();
 }
 let toastT;function toast(s,err){const e=$('toast');e.textContent=s;e.className='toast on'+(err?' err':'');clearTimeout(toastT);toastT=setTimeout(()=>e.className='toast',3500)}
 
-$('board').onclick=e=>{const b=e.target.closest('[data-c],[data-horn],[data-add],[data-wx],[data-grave],[data-start],[data-ldr],[data-pick]');if(!b)return;const d=b.dataset;
+$('board').onclick=e=>{const b=e.target.closest('[data-c],[data-horn],[data-add],[data-wx],[data-wxtab],[data-grave],[data-start],[data-ldr],[data-pick]');if(!b)return;const d=b.dataset;
   if(d.c)cardSheet(+d.c);else if(d.horn)act({type:'horn',row:d.horn});else if(d.add)addSheet(d.add);
+  else if(d.wxtab){addSheet('melee');form.tab=2;drawAdd()}
   else if(d.wx)act({type:'weather',k:d.wx});else if(d.grave)graveSheet(+d.grave);else if(d.start)act({type:'starter',who:+d.start});
   else if(d.ldr)leaderSheet(+d.ldr);
   else if(d.pick){const f=d.pick,ld=leaderOf(f);act({type:'pickFaction',f,ld,ldn:ld==='custom'?store.get('leaderName_'+f,''):''})}};
 $('bAdd').onclick=()=>addSheet('melee');
-$('bScorch').onclick=()=>act({type:'scorch'});
 $('bPass').onclick=()=>act({type:turnsOn()?'pass':'endRound'});
 $('bUndo').onclick=()=>act({type:'undo'});
 
@@ -274,8 +273,23 @@ function pushRecent(a){const key=x=>[x.name,x.str,x.ab,x.hero].join('|');const r
 
 function addSheet(row,card){form=card?{edit:card.id,row:card.r,str:card.s,ab:card.a,hero:card.h,name:card.n,spy:null,sum:card.sum||{...SUMMON.summonCow},ts:card.ts,ta:card.ta}
   :{row,str:+store.get('lastStr','4'),ab:'none',hero:false,name:'',spy:null,sum:{...SUMMON.summonCow},ts:null,ta:null};drawAdd()}
-function drawAdd(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
-  sheet(`<h2>${esc(t(f.edit?'editTitle':'addTitle'))}</h2>
+const WXD=['melee','ranged','siege','storm','clear'];
+function tabsHTML(){return form.edit?'':`<div class="seg" style="margin:10px 0 4px">${[['tabUnit',0],['tabSpecial',1],['tabWeather',2]].map(([k,i])=>`<button data-tab="${i}" class="${(form.tab||0)===i?'on':''}" style="flex:1">${esc(t(k))}</button>`).join('')}</div>`}
+function tileHTML(attr,title,sub,on){return`<button class="opt${on?' on':''}" ${attr}><b>${esc(title)}${on?' · '+esc(t('activeTag')):''}</b><span>${esc(sub)}</span></button>`}
+function drawAdd(){const f=form;
+  if(f.tab===1){const P=G.sides[MY()];
+    if(f.pick){const units=[];ROWS.forEach(r=>rowValues(MY(),r).forEach(x=>{if(!x.c.h&&x.c.a!=='decoy')units.push(x)}));
+      sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<p>${esc(t('decoyPick'))}</p><div class="seg">${units.map(x=>`<button data-decoy="${x.c.id}">${esc(label(x.c))} ${x.v}</button>`).join('')||`<span class="muted">${esc(t('noUnits'))}</span>`}</div>`,{k:'add'});return}
+    sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div class="lab">${esc(t('onRow'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div><div style="height:10px"></div>`
+      +tileHTML('data-sp="horn"',t('ab.horn')+' · '+t('row.'+f.row),t('sp.horn'),P.horn[f.row])
+      +tileHTML('data-sc="1"',t('scorch'),t('sp.scorch'),false)
+      +tileHTML('data-pickdecoy="1"',t('ab.decoy'),t('sp.decoy'),false)
+      +tileHTML('data-sp="mardroeme"',t('ab.mardroeme')+' · '+t('row.'+f.row),t('sp.mardroeme'),P.mard&&P.mard[f.row]),{k:'add'});return}
+  if(f.tab===2){const w=G.w,on={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};
+    sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div style="height:6px"></div>`+WXD.map(k=>tileHTML(`data-wxp="${k}"`,t('wx.'+k),t('wxd.'+k),on[k])).join(''),{k:'add'});return}
+  drawUnit()}
+function drawUnit(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
+  sheet(`<h2>${esc(t(f.edit?'editTitle':'playCard'))}</h2>${tabsHTML()}
   <div class="lab">${esc(t('row'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div>
   <div class="lab">${esc(t('strength'))}</div><div class="seg nums">${NUMS.map(n=>`<button data-f="str" data-v="${n}" class="${f.str===n?'on':''}">${n}</button>`).join('')}<input id="fStr" type="number" inputmode="numeric" min="0" max="99" value="${f.str}" style="width:84px" aria-label="${esc(t('other'))}"></div>
   <div class="lab">${esc(t('perks'))}</div><div class="seg">${ABS.map(k=>`<button data-f="ab" data-v="${k}" class="${f.ab===k?'on':''}">${esc(t('ab.'+k))}</button>`).join('')}<button data-f="hero" class="${f.hero?'on':''}">${esc(t('hero'))}</button></div>
@@ -284,7 +298,6 @@ function drawAdd(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   ${f.ab==='berserker'?`<div class="lab">${esc(t('berserkPreset'))}</div><div class="seg"><button data-f="bz" data-v="14" class="${(f.ts??(f.str<=2?8:14))===14?'on':''}">${esc(t('berserkBig'))}</button><button data-f="bz" data-v="8" class="${(f.ts??(f.str<=2?8:14))===8?'on':''}">${esc(t('berserkYoung'))}</button></div>`:''}
   <div class="lab">${esc(t('nameOpt'))}</div><input id="fName" maxlength="24" value="${esc(f.name)}">
   ${rc.length?`<div class="lab">${esc(t('recent'))}</div><div class="seg">${rc.map((r,i)=>`<button data-rec="${i}">${esc(r.name||t('card'))} ${r.str}${r.ab!=='none'?' · '+esc(t('ab.'+r.ab)):''}${r.hero?' ★':''}</button>`).join('')}</div>`:''}
-  ${f.edit?'':`<div class="lab">${esc(t('specialCards'))}</div><div class="seg"><button data-sp="horn">${esc(t('ab.horn'))} → ${esc(t('row.'+f.row))}</button><button data-sp="mardroeme">${esc(t('ab.mardroeme'))} → ${esc(t('row.'+f.row))}</button></div>`}
   <div class="go">${f.edit?`<button class="sec" data-x>${esc(t('cancel'))}</button><button class="pri" data-save>${esc(t('save'))}</button>`:`<button class="sec" data-more>${esc(t('addMore'))}</button><button class="pri" data-ok>${esc(t('add'))}</button>`}</div>`,{k:'add'})}
 function formAction(){const f=form,opps=OPPS();const a={type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),side:f.ab==='spy'?(f.spy??opps[0]):MY(),row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()};
   if(f.ab==='summon')a.sum=f.sum;if(f.ab==='berserker'){a.ts=f.ts;a.ta=f.ta}return a}
@@ -316,7 +329,11 @@ $('pn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)re
     else if(d.f==='sum')f.sum={...SUMMON[d.v]};else if(d.f==='bz'){f.ts=+d.v;f.ta=d.v==='8'?'bond':'morale';if(d.v==='8'&&f.str>2)f.str=2;if(d.v==='14'&&f.str<=2)f.str=4}
     else f[d.f]=d.v;drawAdd();return}
   if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',side:r.ab==='spy'?OPPS()[0]:MY(),row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||''});close();return}
+  if(d.tab!=null){form.tab=+d.tab;form.pick=false;drawAdd();return}
   if(d.sp){act({type:d.sp,row:form.row});close();return}
+  if(d.sc){act({type:'scorch'});close();return}
+  if(d.pickdecoy){form.pick=true;drawAdd();return}
+  if(d.wxp){act({type:'weather',k:d.wxp});close();return}
   if('ok' in d||'more' in d){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));if('ok' in d)close();else{form.name='';drawAdd()}return}
   if('save' in d){act(formAction());close();return}
   if(d.edit){const fc=findCard(+d.edit);if(fc)addSheet(fc.r,fc.c);return}
