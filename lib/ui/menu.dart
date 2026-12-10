@@ -2,9 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../engine.dart';
 import '../i18n.dart';
+import '../net.dart';
 import '../prefs.dart';
 import '../updater.dart';
+import 'game.dart';
 import 'setup.dart';
 import 'theme.dart';
 
@@ -41,9 +44,50 @@ class _MenuScreenState extends State<MenuScreen> {
     if (mounted) setState(() => _progress = null);
   }
 
-  void _go(bool wifi) => Navigator.of(context)
-      .push(MaterialPageRoute(builder: (_) => SetupScreen(wifi: wifi)))
+  void _go(SetupKind kind) => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => SetupScreen(kind: kind)))
       .then((_) => setState(() {}));
+
+  bool _resuming = false;
+
+  /// Reopens the game that was running when the app was closed.
+  Future<void> _resume(Map<String, dynamic> r) async {
+    setState(() => _resuming = true);
+    try {
+      final GameSession session = switch (r['kind']) {
+        'host' => await GameSession.resumeHost(r),
+        'guest' => await GameSession.resumeGuest(r),
+        _ => GameSession.local(GameState.fromJson(r['state'] as Map<String, dynamic>)),
+      };
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => GameScreen(session: session)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('resumeFail'))));
+    }
+    if (mounted) setState(() => _resuming = false);
+  }
+
+  Widget? _resumeTile() {
+    final r = Prefs.resume;
+    if (r == null) return null;
+    try {
+      final st = GameState.fromJson(r['state'] as Map<String, dynamic>);
+      if (st.over != null) return null;
+      return Dismissible(
+        key: const ValueKey('resume'),
+        onDismissed: (_) => setState(Prefs.clearResume),
+        child: _MenuTile(
+          icon: _resuming ? Icons.hourglass_top : Icons.replay,
+          title: t('menuResume'),
+          sub: t('menuResumeSub', ['${st.round}', t('mode.${st.rules.mode}')]),
+          primary: true,
+          onTap: _resuming ? () {} : () => _resume(r),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,9 +110,16 @@ class _MenuScreenState extends State<MenuScreen> {
                 ],
                 const SizedBox(height: 28),
                 if (_release != null) _updateBanner(),
-                _MenuTile(icon: Icons.wifi, title: t('menuWifi'), sub: t('menuWifiSub'), primary: true, onTap: () => _go(true)),
-                _MenuTile(icon: Icons.phone_android, title: t('menuLocal'), sub: t('menuLocalSub'), onTap: () => _go(false)),
-                _MenuTile(icon: Icons.menu_book_outlined, title: t('menuHelp'), onTap: () => showHelp(context)),
+                ?_resumeTile(),
+                _MenuTile(
+                    icon: Icons.add_circle_outline,
+                    title: t('menuCreate'),
+                    sub: t('menuCreateSub'),
+                    primary: Prefs.resume == null,
+                    onTap: () => _go(SetupKind.create)),
+                _MenuTile(icon: Icons.wifi_find, title: t('menuJoin'), sub: t('menuJoinSub'), onTap: () => _go(SetupKind.join)),
+                _MenuTile(icon: Icons.phone_android, title: t('menuLocal'), sub: t('menuLocalSub'), onTap: () => _go(SetupKind.local)),
+                _MenuTile(icon: Icons.menu_book_outlined, title: t('menuHelp'), onTap: () => showHelpSheet(context)),
                 const SizedBox(height: 24),
                 Text(t('version', ['${Updater.version} (${Updater.build})']),
                     textAlign: TextAlign.center, style: const TextStyle(color: G.muted, fontSize: 12)),
@@ -191,27 +242,3 @@ class _Emblem extends StatelessWidget {
         ]),
       );
 }
-
-void showHelp(BuildContext context) => showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t('helpTitle'), style: G.display.copyWith(fontSize: 26)),
-            const SizedBox(height: 12),
-            for (final k in ['help1', 'help2', 'help3', 'help4'])
-              Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(t(k), style: const TextStyle(fontSize: 15))),
-            for (final f in ['nr', 'nf', 'st', 'mo', 'sk'])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(text: '${t('f.$f')}: ', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  TextSpan(text: t('fp.$f')),
-                ])),
-              ),
-          ]),
-        ),
-      ),
-    );

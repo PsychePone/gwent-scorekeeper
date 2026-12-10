@@ -19,7 +19,7 @@ import 'dart:math';
 typedef Msg = List<String>;
 
 const rowKeys = ['melee', 'ranged', 'siege'];
-const abilityKeys = ['none', 'bond', 'morale', 'horn', 'spy', 'medic', 'muster', 'agile', 'scorch'];
+const abilityKeys = ['none', 'bond', 'morale', 'horn', 'spy', 'medic', 'muster', 'agile', 'scorch', 'berserker', 'mardroeme', 'summon'];
 const factionKeys = ['nr', 'nf', 'st', 'mo', 'sk'];
 
 /// Game modes. `tournament` is a duel wrapped in a best-of-3 match.
@@ -90,6 +90,17 @@ class GCard {
   /// Seat that played the card (spies sit on another side).
   int owner;
 
+  /// Berserker: strength and ability after the Mardroeme transformation
+  /// (defaults: 4 → 14 Morale Boost, 2 → 8 Tight Bond), and whether the
+  /// card has transformed.
+  int? toStr;
+  String? toAbility;
+  bool transformed = false;
+
+  /// Summon: the side-deck card that replaces this one when it leaves the
+  /// battlefield (e.g. Cow → Bovine Defense Force 8, Kambi → Hemdall 11).
+  Map<String, dynamic>? summon;
+
   GCard({
     required this.id,
     this.name = '',
@@ -99,6 +110,9 @@ class GCard {
     required this.row,
     this.group,
     required this.owner,
+    this.toStr,
+    this.toAbility,
+    this.summon,
   });
 
   Map<String, dynamic> toJson() => {
@@ -110,6 +124,10 @@ class GCard {
         'r': row,
         if (group != null) 'g': group,
         'o': owner,
+        if (toStr != null) 'ts': toStr,
+        if (toAbility != null) 'ta': toAbility,
+        if (transformed) 'tf': true,
+        if (summon != null) 'sum': summon,
       };
 
   factory GCard.fromJson(Map<String, dynamic> j) => GCard(
@@ -121,7 +139,20 @@ class GCard {
         row: (j['r'] ?? 'melee') as String,
         group: j['g'] as String?,
         owner: (j['o'] ?? 0) as int,
-      );
+        toStr: j['ts'] as int?,
+        toAbility: j['ta'] as String?,
+        summon: (j['sum'] as Map?)?.cast<String, dynamic>(),
+      )..transformed = (j['tf'] ?? false) as bool;
+
+  /// Mardroeme: a berserker turns into a bear (Vildkaarl).
+  bool transform() {
+    if (ability != 'berserker' || hero || transformed) return false;
+    final young = str <= 2;
+    str = toStr ?? (young ? 8 : 14);
+    ability = toAbility ?? (young ? 'bond' : 'morale');
+    transformed = true;
+    return true;
+  }
 }
 
 class Seat {
@@ -171,6 +202,7 @@ class Seat {
 class Side {
   Map<String, List<GCard>> rows = {for (final r in rowKeys) r: <GCard>[]};
   Map<String, bool> horn = {for (final r in rowKeys) r: false};
+  Map<String, bool> mardroeme = {for (final r in rowKeys) r: false};
   List<GCard> grave = [];
   int gems = 2;
 
@@ -182,6 +214,7 @@ class Side {
   Map<String, dynamic> toJson() => {
         'rows': {for (final r in rowKeys) r: rows[r]!.map((c) => c.toJson()).toList()},
         'horn': horn,
+        'mard': mardroeme,
         'grave': grave.map((c) => c.toJson()).toList(),
         'gems': gems,
         'pts': points,
@@ -193,9 +226,11 @@ class Side {
       ..points = (j['pts'] ?? 0) as int;
     final rj = j['rows'] as Map<String, dynamic>;
     final hj = j['horn'] as Map<String, dynamic>;
+    final mj = (j['mard'] ?? {}) as Map<String, dynamic>;
     for (final r in rowKeys) {
       s.rows[r] = (rj[r] as List).map((e) => GCard.fromJson(e as Map<String, dynamic>)).toList();
       s.horn[r] = (hj[r] ?? false) as bool;
+      s.mardroeme[r] = (mj[r] ?? false) as bool;
     }
     s.grave = (j['grave'] as List).map((e) => GCard.fromJson(e as Map<String, dynamic>)).toList();
     return s;
@@ -466,12 +501,31 @@ class GameState {
     return null;
   }
 
-  /// Destroyed cards go to the graveyard of the side that owns them.
+  /// Destroyed cards go to the graveyard of the side that owns them; a
+  /// Summon card is replaced by its side-deck card.
   void _burn(Iterable<(int, String, GCard)> list) {
     for (final (sd, r, c) in list.toList()) {
       sides[sd].rows[r]!.remove(c);
       sides[sideOf(c.owner)].grave.add(c);
+      final s = _summoned(c);
+      if (s != null) sides[sd].rows[s.row]!.add(s);
     }
+  }
+
+  /// The side-deck card a Summon card turns into, or null.
+  GCard? _summoned(GCard c) {
+    if (c.ability != 'summon') return null;
+    final j = c.summon ?? const {};
+    final row = (j['r'] ?? 'melee') as String;
+    return GCard(
+      id: nextId++,
+      name: (j['n'] ?? '') as String,
+      str: (j['s'] ?? 8) as int,
+      ability: (j['a'] ?? 'none') as String,
+      hero: (j['h'] ?? false) as bool,
+      row: rowKeys.contains(row) ? row : 'melee',
+      owner: c.owner,
+    );
   }
 
   /// Scorch: destroys the strongest non-hero unit(s) on the whole board.
@@ -512,7 +566,7 @@ class GameState {
   int _otherSide(int side) => sides.length == 2 ? 1 - side : side;
 
   /// Actions that use up the player's turn in turn mode.
-  static const _turnActions = {'add', 'weather', 'horn', 'scorch', 'leader'};
+  static const _turnActions = {'add', 'weather', 'horn', 'scorch', 'leader', 'mardroeme', 'decoy'};
 
   /// Applies action [a] performed by seat [actor]. Returns an error
   /// message, or null on success. [strict] = network game: a player may
@@ -571,10 +625,17 @@ class GameState {
           hero: (a['hero'] ?? false) as bool,
           row: row,
           owner: actor,
+          toStr: a['ts'] as int?,
+          toAbility: a['ta'] as String?,
+          summon: (a['sum'] as Map?)?.cast<String, dynamic>(),
         );
         sides[sd].rows[row]!.add(c);
+        final bears = ability == 'mardroeme'
+            ? _mardroeme(sd, row)
+            : (ability == 'berserker' && sides[sd].mardroeme[row]! && c.transform() ? 1 : 0);
         _say([
           ['added', c.name, '${c.str}', 'row.$row'],
+          if (bears > 0) ['berserkers', '$bears'],
           // Unit scorch hits the same row of every opponent, each separately.
           if (ability == 'scorch')
             for (var o = 0; o < sides.length; o++)
@@ -595,6 +656,9 @@ class GameState {
           ..str = max(0, (a['str'] ?? c.str) as int)
           ..ability = ability
           ..hero = (a['hero'] ?? c.hero) as bool;
+        if (a.containsKey('sum')) c.summon = (a['sum'] as Map?)?.cast<String, dynamic>();
+        if (a.containsKey('ts')) c.toStr = a['ts'] as int?;
+        if (a.containsKey('ta')) c.toAbility = a['ta'] as String?;
         if (c.ability != 'bond') c.group = null;
         if (toSide != sd || toRow != r) {
           sides[sd].rows[r]!.remove(c);
@@ -686,6 +750,29 @@ class GameState {
         sides[sd].horn[r] = !sides[sd].horn[r]!;
         _say([
           [sides[sd].horn[r]! ? 'hornOn' : 'hornOff', 'row.$r']
+        ]);
+
+      case 'decoy':
+        // Decoy: the unit goes back to its owner's hand, a 0-strength
+        // decoy takes its place.
+        final f = _find(a['id'] as int);
+        if (f == null) return ['errNoCard'];
+        final (sd, r, c) = f;
+        if (sd != mySide && strict) return ['errNotYours'];
+        if (c.hero) return ['errDecoyHero'];
+        final i = sides[sd].rows[r]!.indexOf(c);
+        sides[sd].rows[r]![i] = GCard(id: nextId++, str: 0, ability: 'decoy', row: r, owner: actor);
+        _say([
+          ['decoyed', c.name]
+        ]);
+
+      case 'mardroeme':
+        final sd = strict ? mySide : ((a['side'] ?? mySide) as int);
+        final r = a['row'] as String;
+        final n = _mardroeme(sd, r);
+        _say([
+          ['mardroemePlayed', 'row.$r'],
+          if (n > 0) ['berserkers', '$n'],
         ]);
 
       case 'scorch':
@@ -802,6 +889,16 @@ class GameState {
           ['ldr.${ld.id}']
         ];
     }
+  }
+
+  /// Mardroeme in a row: every berserker there transforms. Returns how many.
+  int _mardroeme(int side, String row) {
+    sides[side].mardroeme[row] = true;
+    var n = 0;
+    for (final c in sides[side].rows[row]!) {
+      if (c.transform()) n++;
+    }
+    return n;
   }
 
   /// Francesca Hope of the Aen Seidhe: move agile units to the row where
@@ -972,12 +1069,22 @@ class GameState {
           m.add(['monstersKeep', keep.name]);
         }
       }
+      final stay = <GCard>[?keep];
       for (final r in rowKeys) {
         for (final c in side.rows[r]!) {
-          if (!identical(c, keep)) sides[sideOf(c.owner)].grave.add(c);
+          if (identical(c, keep)) continue;
+          sides[sideOf(c.owner)].grave.add(c);
+          // Summon also triggers at the end of a round: the side-deck card
+          // stays for the next round.
+          final s = _summoned(c);
+          if (s != null) stay.add(s);
         }
-        side.rows[r]!.removeWhere((c) => !identical(c, keep));
+        side.rows[r]!.clear();
         side.horn[r] = false;
+        side.mardroeme[r] = false;
+      }
+      for (final c in stay) {
+        side.rows[c.row]!.add(c);
       }
     }
     for (final s in seats) {

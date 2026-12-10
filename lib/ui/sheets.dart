@@ -1,4 +1,7 @@
-// Bottom sheets: add/edit card, card actions, graveyard.
+// Bottom sheets: add/edit card, card actions, graveyard, leader; and the
+// tournament faction picker.
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../engine.dart';
@@ -11,16 +14,29 @@ typedef Submit = void Function(Map<String, dynamic> action);
 
 const _strengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 15];
 
-GCard? _findCard(GameState g, int id) {
-  for (final sd in g.sides) {
+/// Side-deck presets: Summon and Berserker transformations.
+const _summonPresets = {
+  'summonCow': {'n': 'Bovine Defense Force', 's': 8, 'r': 'melee', 'h': false},
+  'summonKambi': {'n': 'Hemdall', 's': 11, 'r': 'melee', 'h': true},
+};
+const _berserkPresets = {
+  'berserkBig': (14, 'morale'),
+  'berserkYoung': (8, 'bond'),
+};
+
+(int, String, GCard)? findCard(GameState g, int id) {
+  for (var sd = 0; sd < g.sides.length; sd++) {
     for (final r in rowKeys) {
-      for (final c in sd.rows[r]!) {
-        if (c.id == id) return c;
+      for (final c in g.sides[sd].rows[r]!) {
+        if (c.id == id) return (sd, r, c);
       }
     }
   }
   return null;
 }
+
+/// Seat acting on behalf of [side] (local play) or this device (network).
+int actorFor(GameSession s, int side) => s.isNet ? s.me : s.state.seatsOn(side).first;
 
 // ---------------- Add / edit ----------------
 
@@ -30,13 +46,12 @@ Future<void> showAddSheet(
   required int side,
   required String row,
   GCard? edit,
-  int? editSide,
   required Submit submit,
 }) =>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _AddSheet(session: session, side: editSide ?? side, row: row, edit: edit, submit: submit),
+      builder: (_) => _AddSheet(session: session, side: side, row: row, edit: edit, submit: submit),
     );
 
 class _AddSheet extends StatefulWidget {
@@ -59,25 +74,43 @@ class _AddSheetState extends State<_AddSheet> {
   late final name = TextEditingController(text: widget.edit?.name ?? '');
   late final strCtrl = TextEditingController(text: '$str');
 
+  // Spy target (free-for-all) and side-deck settings.
+  int? spySide;
+  late Map<String, dynamic> summon = {...(widget.edit?.summon ?? _summonPresets['summonCow']!)};
+  late final sumName = TextEditingController(text: (summon['n'] ?? '') as String);
+  late final sumStr = TextEditingController(text: '${summon['s'] ?? 8}');
+  late int? toStr = widget.edit?.toStr;
+  late String? toAb = widget.edit?.toAbility;
+
   static int _lastStr = 4;
 
   GameSession get s => widget.session;
+  GameState get g => s.state;
   bool get editing => widget.edit != null;
 
-  int get mySide => s.state.sideOf(s.me);
+  /// The side the card is played from (yours; in local play, the chosen one).
+  int get fromSide => s.isNet ? g.sideOf(s.me) : side;
 
-  /// In network games a spy always lands on the opponent's side.
-  int get targetSide => s.isNet ? (ab == 'spy' ? 1 - mySide : mySide) : side;
+  List<int> get opponentSides => [for (var i = 0; i < g.sides.length; i++) if (i != fromSide) i];
+
+  int get targetSide {
+    if (ab != 'spy') return fromSide;
+    final opp = opponentSides;
+    return spySide != null && opp.contains(spySide) ? spySide! : opp.first;
+  }
 
   Map<String, dynamic> _action() => {
         'type': editing ? 'edit' : 'add',
         if (editing) 'id': widget.edit!.id,
         'side': targetSide,
+        'from': fromSide,
         'row': row,
         'str': str,
         'ab': ab,
         'hero': hero,
         'name': name.text.trim(),
+        if (ab == 'summon') 'sum': {...summon, 'n': sumName.text.trim(), 's': int.tryParse(sumStr.text) ?? 0},
+        if (ab == 'berserker') ...{'ts': toStr, 'ta': toAb},
       };
 
   void _submit({bool close = true}) {
@@ -97,9 +130,22 @@ class _AddSheetState extends State<_AddSheet> {
         strCtrl.text = '$v';
       });
 
+  void _special(String type) {
+    Navigator.of(context).pop();
+    s.act({'type': type, 'side': fromSide, 'row': row}, actor: actorFor(s, fromSide));
+  }
+
+  Widget _chip(String label, IconData icon, bool selected, VoidCallback onTap) => ChoiceChip(
+        avatar: Icon(icon, size: 18, color: selected ? G.gold : G.muted),
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        side: BorderSide(color: selected ? G.gold : Colors.transparent),
+        onSelected: (_) => onTap(),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final g = s.state;
     final recents = editing ? <Map<String, dynamic>>[] : Prefs.recents;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -111,11 +157,17 @@ class _AddSheetState extends State<_AddSheet> {
             const SizedBox(height: 10),
             if (!s.isNet) ...[
               Label(t('side')),
-              Choice(options: {0: g.sideName(0), 1: g.sideName(1)}, value: side, onChanged: (v) => setState(() => side = v)),
+              Choice(
+                options: {for (var i = 0; i < g.sides.length; i++) i: g.sideName(i)},
+                value: side,
+                onChanged: (v) => setState(() => side = v),
+              ),
               const SizedBox(height: 8),
             ],
             Label(t('row')),
-            Choice(options: {for (final r in rowKeys) r: t('row.$r')}, value: row, onChanged: (v) => setState(() => row = v)),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), row == r, () => setState(() => row = r)),
+            ]),
             const SizedBox(height: 8),
             Label(t('strength')),
             Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -124,7 +176,9 @@ class _AddSheetState extends State<_AddSheet> {
                   width: 46,
                   height: 46,
                   child: ChoiceChip(
-                    label: SizedBox(width: double.infinity, child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
+                    label: SizedBox(
+                        width: double.infinity,
+                        child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
                     labelPadding: EdgeInsets.zero,
                     padding: EdgeInsets.zero,
                     selected: str == n,
@@ -146,15 +200,9 @@ class _AddSheetState extends State<_AddSheet> {
             const SizedBox(height: 8),
             Label(t('perks')),
             Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final k in abilityKeys)
-                ChoiceChip(
-                  label: Text(t('ab.$k')),
-                  selected: ab == k,
-                  showCheckmark: false,
-                  side: BorderSide(color: ab == k ? G.gold : Colors.transparent),
-                  onSelected: (_) => setState(() => ab = k),
-                ),
+              for (final k in abilityKeys) _chip(t('ab.$k'), abilityIcon(k), ab == k, () => setState(() => ab = k)),
               FilterChip(
+                avatar: Icon(heroIcon, size: 18, color: hero ? G.gold : G.muted),
                 label: Text(t('hero')),
                 selected: hero,
                 showCheckmark: false,
@@ -162,8 +210,20 @@ class _AddSheetState extends State<_AddSheet> {
                 onSelected: (v) => setState(() => hero = v),
               ),
             ]),
-            if (s.isNet && ab == 'spy')
-              Padding(padding: const EdgeInsets.only(top: 6), child: Text(t('spyHint'), style: const TextStyle(color: G.gold, fontSize: 13))),
+            if (ab == 'spy') ...[
+              const SizedBox(height: 8),
+              if (opponentSides.length > 1) ...[
+                Label(t('spyTarget')),
+                Choice(
+                  options: {for (final o in opponentSides) o: g.sideName(o)},
+                  value: targetSide,
+                  onChanged: (v) => setState(() => spySide = v),
+                ),
+              ] else
+                Text(t('spyHint'), style: const TextStyle(color: G.gold, fontSize: 13)),
+            ],
+            if (ab == 'summon') ..._summonFields(),
+            if (ab == 'berserker') ..._berserkFields(),
             const SizedBox(height: 8),
             Label(t('nameOpt')),
             TextField(controller: name, maxLength: 24, decoration: const InputDecoration(counterText: '')),
@@ -173,13 +233,14 @@ class _AddSheetState extends State<_AddSheet> {
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final r in recents)
                   ActionChip(
-                    label: Text('${(r['name'] as String?)?.isNotEmpty == true ? r['name'] : t('card')} ${r['str']}'
-                        '${r['ab'] != 'none' ? ' · ${t('ab.${r['ab']}')}' : ''}${r['hero'] == true ? ' ★' : ''}'),
+                    avatar: Icon(r['hero'] == true ? heroIcon : abilityIcon((r['ab'] ?? 'none') as String), size: 16),
+                    label: Text('${(r['name'] as String?)?.isNotEmpty == true ? '${r['name']} ' : ''}${r['str']}'),
                     onPressed: () {
                       final isSpy = r['ab'] == 'spy';
                       widget.submit({
                         'type': 'add',
-                        'side': s.isNet ? (isSpy ? 1 - mySide : mySide) : side,
+                        'side': isSpy ? opponentSides.first : fromSide,
+                        'from': fromSide,
                         'row': r['row'] ?? row,
                         'str': r['str'],
                         'ab': r['ab'],
@@ -189,6 +250,22 @@ class _AddSheetState extends State<_AddSheet> {
                       Navigator.of(context).pop();
                     },
                   ),
+              ]),
+            ],
+            if (!editing) ...[
+              const SizedBox(height: 8),
+              Label(t('specialCards')),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                ActionChip(
+                  avatar: Icon(abilityIcon('horn'), size: 18),
+                  label: Text('${t('ab.horn')} → ${t('row.$row')}'),
+                  onPressed: () => _special('horn'),
+                ),
+                ActionChip(
+                  avatar: Icon(abilityIcon('mardroeme'), size: 18),
+                  label: Text('${t('ab.mardroeme')} → ${t('row.$row')}'),
+                  onPressed: () => _special('mardroeme'),
+                ),
               ]),
             ],
             const SizedBox(height: 16),
@@ -209,6 +286,63 @@ class _AddSheetState extends State<_AddSheet> {
       ),
     );
   }
+
+  List<Widget> _summonFields() => [
+        const SizedBox(height: 8),
+        Label(t('summonPreset')),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final e in _summonPresets.entries)
+            ChoiceChip(
+              label: Text(t(e.key)),
+              selected: sumName.text == e.value['n'],
+              showCheckmark: false,
+              onSelected: (_) => setState(() {
+                summon = {...e.value};
+                sumName.text = e.value['n'] as String;
+                sumStr.text = '${e.value['s']}';
+              }),
+            ),
+        ]),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(child: TextField(controller: sumName, decoration: InputDecoration(hintText: t('sumName'), isDense: true))),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 72,
+            child: TextField(controller: sumStr, keyboardType: TextInputType.number, decoration: const InputDecoration(isDense: true)),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final r in rowKeys) _chip(t('row.$r'), rowIcon(r), summon['r'] == r, () => setState(() => summon['r'] = r)),
+          FilterChip(
+            avatar: const Icon(heroIcon, size: 16),
+            label: Text(t('hero')),
+            selected: summon['h'] == true,
+            showCheckmark: false,
+            onSelected: (v) => setState(() => summon['h'] = v),
+          ),
+        ]),
+      ];
+
+  List<Widget> _berserkFields() => [
+        const SizedBox(height: 8),
+        Label(t('berserkPreset')),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final e in _berserkPresets.entries)
+            ChoiceChip(
+              label: Text(t(e.key)),
+              selected: (toStr ?? (str <= 2 ? 8 : 14)) == e.value.$1,
+              showCheckmark: false,
+              onSelected: (_) => setState(() {
+                toStr = e.value.$1;
+                toAb = e.value.$2;
+                if (e.key == 'berserkYoung' && str > 2) _setStr(2);
+                if (e.key == 'berserkBig' && str <= 2) _setStr(4);
+              }),
+            ),
+        ]),
+      ];
 }
 
 // ---------------- Card actions ----------------
@@ -216,24 +350,21 @@ class _AddSheetState extends State<_AddSheet> {
 Future<void> showCardSheet(
   BuildContext context, {
   required GameSession session,
-  required int pi,
-  required String row,
+  required int side,
   required int cardId,
   required Submit submit,
 }) =>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CardSheet(session: session, pi: pi, row: row, cardId: cardId, submit: submit),
+      builder: (_) => _CardSheet(session: session, cardId: cardId, submit: submit),
     );
 
 class _CardSheet extends StatelessWidget {
   final GameSession session;
-  final int pi;
-  final String row;
   final int cardId;
   final Submit submit;
-  const _CardSheet({required this.session, required this.pi, required this.row, required this.cardId, required this.submit});
+  const _CardSheet({required this.session, required this.cardId, required this.submit});
 
   @override
   Widget build(BuildContext context) {
@@ -241,12 +372,12 @@ class _CardSheet extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         final g = session.state;
-        final c = _findCard(g, cardId);
-        if (c == null) {
-          return const SizedBox(height: 80);
-        }
-        final value = g.rowValues(pi, c.row).firstWhere((x) => x.card.id == c.id).value;
+        final f = findCard(g, cardId);
+        if (f == null) return const SizedBox(height: 80);
+        final (side, _, c) = f;
+        final value = g.rowValues(side, c.row).firstWhere((x) => x.card.id == c.id).value;
         final mine = !session.isNet || c.owner == session.me;
+        final mySideCard = session.canEdit(side);
         final actor = session.isNet ? session.me : c.owner;
         void act(Map<String, dynamic> a, {bool close = true}) {
           session.act(a, actor: actor);
@@ -254,14 +385,27 @@ class _CardSheet extends StatelessWidget {
         }
 
         final tag = cardTag(c);
+        final sum = c.ability == 'summon' ? (c.summon?['n'] ?? '') as String : '';
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(cardLabel(c), style: G.display.copyWith(fontSize: 26)),
+              Row(children: [
+                if (c.hero) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(heroIcon, color: G.gold)),
+                if (c.ability != 'none')
+                  Padding(padding: const EdgeInsets.only(right: 6), child: Icon(abilityIcon(c.ability), color: G.gold)),
+                Expanded(child: Text(cardLabel(c), style: G.display.copyWith(fontSize: 26))),
+              ]),
               const SizedBox(height: 4),
-              Text('${t('baseNow', ['${c.str}', '$value'])}${tag.isEmpty ? '' : ' · $tag'} · ${t('row.${c.row}')}',
-                  style: const TextStyle(color: G.muted)),
+              Text(
+                [
+                  t('baseNow', ['${c.str}', '$value']),
+                  if (tag.isNotEmpty) tag,
+                  t('row.${c.row}'),
+                  if (sum.isNotEmpty) t('summonTo', [sum]),
+                ].join(' · '),
+                style: const TextStyle(color: G.muted),
+              ),
               const SizedBox(height: 14),
               if (!mine)
                 Text(t('readOnly'), style: const TextStyle(color: G.gold))
@@ -271,7 +415,7 @@ class _CardSheet extends StatelessWidget {
                     child: FilledButton(
                       onPressed: () {
                         Navigator.of(context).pop();
-                        showAddSheet(context, session: session, side: pi, row: c.row, edit: c, editSide: pi, submit: submit);
+                        showAddSheet(context, session: session, side: side, row: c.row, edit: c, submit: submit);
                       },
                       child: Text(t('edit')),
                     ),
@@ -296,7 +440,8 @@ class _CardSheet extends StatelessWidget {
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final r in rowKeys.where((r) => r != c.row))
                     ActionChip(
-                      label: Text('→ ${t('row.$r')}'),
+                      avatar: Icon(rowIcon(r), size: 16),
+                      label: Text(t('row.$r')),
                       onPressed: () => act({'type': 'edit', 'id': c.id, 'row': r}),
                     ),
                 ]),
@@ -310,10 +455,21 @@ class _CardSheet extends StatelessWidget {
                   ),
                 ],
               ],
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => act({'type': 'rowScorch', 'side': pi, 'row': c.row}),
-                child: Text(t('rowScorchBtn')),
+              if (mySideCard && !c.hero && c.ability != 'decoy') ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  icon: Icon(abilityIcon('decoy')),
+                  onPressed: () {
+                    session.act({'type': 'decoy', 'id': c.id}, actor: actorFor(session, side));
+                    Navigator.of(context).pop();
+                  },
+                  label: Text(t('decoyBtn')),
+                ),
+              ],
+              TextButton.icon(
+                icon: Icon(abilityIcon('scorch')),
+                onPressed: () => act({'type': 'rowScorch', 'side': side, 'row': c.row}),
+                label: Text(t('rowScorchBtn')),
               ),
             ]),
           ),
@@ -325,7 +481,7 @@ class _CardSheet extends StatelessWidget {
 
 // ---------------- Graveyard ----------------
 
-Future<void> showGraveSheet(BuildContext context, {required GameSession session, required int pi}) =>
+Future<void> showGraveSheet(BuildContext context, {required GameSession session, required int side}) =>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -333,33 +489,48 @@ Future<void> showGraveSheet(BuildContext context, {required GameSession session,
         listenable: session,
         builder: (context, _) {
           final g = session.state;
-          final p = g.sides[pi];
-          final canRevive = session.canEdit(pi);
+          final sd = g.sides[side];
+          final canRevive = session.canEdit(side);
+          final actor = actorFor(session, side);
+          final units = [for (var i = 0; i < sd.grave.length; i++) if (!sd.grave[i].hero) i];
           return SafeArea(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .7),
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .75),
               child: ListView(
                 shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 children: [
-                  Text(t('graveTitle', [g.sideName(pi)]), style: G.display.copyWith(fontSize: 24)),
+                  Text(t('graveTitle', [g.sideName(side)]), style: G.display.copyWith(fontSize: 24)),
                   const SizedBox(height: 10),
-                  if (p.grave.isEmpty) Text(t('empty'), style: const TextStyle(color: G.muted)),
-                  for (var i = 0; i < p.grave.length; i++)
+                  if (canRevive && units.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: G.ink),
+                        icon: const Icon(Icons.casino_outlined),
+                        label: Text(t('reviveRandom')),
+                        onPressed: () => session.act(
+                            {'type': 'revive', 'side': side, 'i': units[Random().nextInt(units.length)]},
+                            actor: actor),
+                      ),
+                    ),
+                  if (sd.grave.isEmpty) Text(t('empty'), style: const TextStyle(color: G.muted)),
+                  for (var i = 0; i < sd.grave.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Material(
                         color: G.wood,
                         borderRadius: BorderRadius.circular(10),
                         child: ListTile(
-                          title: Text('${cardLabel(p.grave[i])} · ${p.grave[i].str}${p.grave[i].hero ? ' ★' : ''}'),
+                          leading: Icon(sd.grave[i].hero ? heroIcon : abilityIcon(sd.grave[i].ability), color: G.muted),
+                          title: Text('${cardLabel(sd.grave[i])} · ${sd.grave[i].str}'),
                           subtitle: Text(
-                            [t('row.${p.grave[i].row}'), cardTag(p.grave[i])].where((x) => x.isNotEmpty).join(' · '),
+                            [t('row.${sd.grave[i].row}'), cardTag(sd.grave[i])].where((x) => x.isNotEmpty).join(' · '),
                             style: const TextStyle(color: G.muted),
                           ),
-                          trailing: canRevive
+                          trailing: canRevive && !sd.grave[i].hero
                               ? TextButton(
-                                  onPressed: () => session.act({'type': 'revive', 'side': pi, 'i': i}, actor: g.seatsOn(pi).first),
+                                  onPressed: () => session.act({'type': 'revive', 'side': side, 'i': i}, actor: actor),
                                   child: Text(t('revive')),
                                 )
                               : null,
@@ -373,3 +544,106 @@ Future<void> showGraveSheet(BuildContext context, {required GameSession session,
         },
       ),
     );
+
+// ---------------- Leader ----------------
+
+Future<void> showLeaderSheet(BuildContext context, {required GameSession session, required int seat}) =>
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final g = session.state;
+          final st = g.seats[seat];
+          final ld = st.leaderDef;
+          final blocked = g.leaderBlocked(seat);
+          final mine = !session.isNet || seat == session.me;
+          final usable = mine && ld != null && !ld.passive && !st.leaderUsed && !blocked;
+          void use([Map<String, dynamic> extra = const {}]) {
+            session.act({'type': 'leader', ...extra}, actor: seat);
+            Navigator.of(context).pop();
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(st.leaderLabel.isEmpty ? t('customLeader') : st.leaderLabel, style: G.display.copyWith(fontSize: 24)),
+                const SizedBox(height: 4),
+                Text('${st.name} · ${t('f.${st.faction}')}', style: const TextStyle(color: G.muted)),
+                const SizedBox(height: 12),
+                if (ld != null) Text(t('ldd.${ld.id}'), style: const TextStyle(fontSize: 16)),
+                const SizedBox(height: 12),
+                if (blocked)
+                  Text(t('leaderBlockedTag'), style: const TextStyle(color: G.them))
+                else if (ld?.passive == true)
+                  Text(t('leaderPassiveTag'), style: const TextStyle(color: G.gold))
+                else if (st.leaderUsed)
+                  Text(t('leaderUsedTag'), style: const TextStyle(color: G.muted)),
+                if (usable) ...[
+                  const SizedBox(height: 8),
+                  if (ld.kind == 'weather' && ld.arg == 'any') ...[
+                    Label(t('pickWeather')),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final r in rowKeys) FilledButton(onPressed: () => use({'k': r}), child: Text(t('wx.$r'))),
+                    ]),
+                  ] else
+                    FilledButton.icon(icon: const Icon(Icons.bolt), onPressed: use, label: Text(t('useLeader'))),
+                ],
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+
+// ---------------- Tournament ----------------
+
+/// Faction (and leader) pick between tournament games.
+class TournamentPicker extends StatelessWidget {
+  final GameSession session;
+  const TournamentPicker({super.key, required this.session});
+
+  @override
+  Widget build(BuildContext context) {
+    final g = session.state;
+    final tour = g.tour!;
+    final waiting = [for (var i = 0; i < 2; i++) if (tour.picks[i] == null) g.seats[i].name];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: G.row, borderRadius: BorderRadius.circular(10), border: Border.all(color: G.gold)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(t('pickTitle', ['${tour.game + 1}']), style: G.display.copyWith(fontSize: 22)),
+        const SizedBox(height: 8),
+        for (var seat = 0; seat < 2; seat++)
+          if (tour.picks[seat] == null && (!session.isNet || seat == session.me)) ...[
+            Text(t('pickFor', [g.seats[seat].name]), style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (tour.wonWith[seat].isNotEmpty)
+              Text(t('pickLocked', [tour.wonWith[seat].map((f) => t('f.$f')).join(', ')]),
+                  style: const TextStyle(color: G.muted, fontSize: 12)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final f in tour.allowed(seat, g.seats[seat].faction))
+                FilledButton.tonal(
+                  onPressed: () {
+                    // Same deck, same leader: reuse the leader remembered for it.
+                    final opp = !session.isNet && seat == 1;
+                    session.act({
+                      'type': 'pickFaction',
+                      'f': f,
+                      'ld': Prefs.leaderFor(f, opp: opp),
+                      'ldn': Prefs.leaderNameFor(f, opp: opp),
+                    }, actor: seat);
+                  },
+                  child: Text(t('f.$f')),
+                ),
+            ]),
+            const SizedBox(height: 10),
+          ],
+        if (waiting.isNotEmpty) Text(t('waitPick', [waiting.join(', ')]), style: const TextStyle(color: G.muted)),
+      ]),
+    );
+  }
+}

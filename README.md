@@ -1,19 +1,25 @@
 # Gwent Counter
 
-A score counter for the physical Gwent card game (The Witcher 3 rules), for Android and iOS. Two phones on the same Wi-Fi find each other and share one live board. Each player edits their own cards, sees the opponent's cards as they're played, and the app does the maths.
+A score counter for the physical Gwent card game (The Witcher 3 rules), for Android and iOS. One player creates a game, the others join over the same Wi-Fi, and everyone shares one live board. Each player edits their own cards, sees everyone else's as they're played, and the app does the maths.
 
 The interface is in Polish when the phone's language is Polish, and in English otherwise.
 
 ## Features
 
-- **Wi-Fi multiplayer, no server.** Phones find each other on the local network over mDNS/Bonjour. Pick a player from the list and send an invite. After that the phones talk directly over a WebSocket.
+- **Create / join over Wi-Fi, no server.** The host sets the rules and advertises the game over mDNS/Bonjour. Other players pick it from a list and only set their own nickname, faction and leader. Phones then talk directly over a WebSocket.
+- **Game modes** from the official rules: duel, tournament (best of 3 games, faction locks), team 2 vs 2 (shared board, A1 B1 A2 B2 turns), 3–5 player free-for-all (points per opponent beaten), and solo against a virtual opponent (with the Leaders variant).
+- **Leaders.** Pick one per faction (remembered, since the leader stays with the deck). Active abilities run once per game (weather, horn, row scorch…). Passive ones are always applied: The White Flame cancels opposing leaders, Invader of the North makes revives random, The Treacherous doubles spies, King Bran halves weather. A custom leader covers cards outside the built-in set.
+- **Drops don't end the game.** The screen stays on during a game. If a phone sleeps or loses Wi-Fi it reconnects to its seat by itself, and the host keeps the game waiting. Closing the app is fine too: **Back to the game** in the menu resumes it, for the host as well.
 - **Automatic scoring** in Witcher 3 order: weather → Tight Bond → Morale Boost → Commander's Horn. Heroes are immune to all of it.
 - **Tight Bond pairs automatically**: cards in the same row with the same base strength count as a bond. Manual groups A/B/C cover the rare case of two different bond units with equal strength.
-- **Scorch and Row Scorch, graveyard with Medic revive, spies** (a spy goes to the opponent's side but still belongs to whoever played it).
+- **Scorch and Row Scorch, graveyard with Medic revive (or a random revive), spies** (a spy goes to the opponent's side but still belongs to whoever played it), **Decoy**.
+- **Physical-edition abilities:** Berserker + Mardroeme (Berserker → Vildkaarl 14 with Morale, Young Berserker → Young Vildkaarl 8 with Tight Bond) and Summon (when the card leaves the battlefield, including at the end of a round, its side-deck card takes its place: Cow → Bovine Defense Force, Kambi → Hemdall, or your own).
+- **Card icons** for rows and abilities, like the symbols on the cards.
+- **Random outcomes are drawn by the app** and shown in a dialog: which Monsters unit stays, which cards Skellige revives, random revives.
 - **All five standard factions** with their perks: Northern Realms (draw a card after each round won), Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
-- **Two turn modes**: free play, or enforced turns where a round ends when both players pass. You can also choose who starts the first round and the rounds after it. Every setup choice is remembered.
+- **Two turn modes** for duels: free play, or enforced turns where a round ends when everyone has passed. You can also choose who starts the first round and the rounds after it (by default the round winner, as the manual says). Every setup choice is remembered.
 - **Join from a browser, no install.** A friend with an iPhone (or any phone without the app) scans a QR code shown by the host and plays in Safari or Chrome on the same Wi-Fi.
-- **One-device mode** for counting both sides on a single phone.
+- **One-device mode** for counting both sides on a single phone (duel, tournament, solo).
 - **Self-update** (Android): the app checks GitHub Releases on launch, then downloads and installs the new APK.
 
 ## Install
@@ -38,17 +44,17 @@ On first launch iOS asks for **Local Network** access. Allow it, or the app won'
 
 ## Playing over Wi-Fi
 
-1. Both players open **Play over Wi-Fi**, set a nickname, faction and rules, then tap **Find players**.
-2. Each phone lists the other players on the network. Tap **Invite** next to the player you want.
-3. The invited player sees your rules and accepts. The game starts on both phones.
+1. The host taps **Create game**, sets their nickname, faction and leader, picks the mode and rules, and taps **Create game**.
+2. The others tap **Join game**, set their nickname, faction and leader, and pick the game from the list.
+3. The host sees everyone in the room (in team play, tap a player to switch teams) and taps **Start game**.
 
-The invited phone acts as host: it applies every move and sends the full state to the other phone, so both boards always match. If the connection drops, both players return to the menu.
+The host phone applies every move and sends the full state to everyone, so all boards always match. If a phone drops off, the game waits for it, and that phone reconnects as soon as it can.
 
 ### Friend without the app (e.g. iPhone)
 
 1. On the phone with the app, open **Play over Wi-Fi** and tap **Player without the app?**. A QR code appears.
 2. Your friend scans it with the phone camera. They need to be on the same Wi-Fi, or on your hotspot.
-3. The game page opens in their browser. They enter a nickname, pick a faction and tap **Join the game**. You accept, and you're playing.
+3. The game page opens in their browser. They enter a nickname, pick a faction and leader, and tap **Join the game**. They show up in your room.
 
 The host phone serves the page itself, so no internet connection or installation is needed. Browser guests play under the host's match settings.
 
@@ -63,10 +69,10 @@ flutter run
 ```
 
 - `lib/engine.dart`: game state, scoring and actions, in pure Dart. It's unit tested in `test/engine_test.dart`.
-- `lib/net.dart`: mDNS discovery, invites and the host-authoritative WebSocket session.
+- `lib/net.dart`: rooms (create, browse, join), the host-authoritative WebSocket session, reconnection and resume.
 - `lib/updater.dart`: GitHub Releases update check and APK install.
 - `lib/i18n.dart`: Polish and English strings. Engine messages are translation keys, so two phones with different languages can play together.
-- `lib/ui/`: menu, setup, lobby, board and bottom sheets.
+- `lib/ui/`: menu, setup, room, join, board and bottom sheets.
 - `assets/web/guest.html`: the browser guest client. The host app serves it at `/` with the string table injected, and it speaks the same WebSocket protocol as the app.
 
 ## Releases and signing

@@ -1,9 +1,12 @@
-// The board: opponent on top, weather in the middle, you at the bottom.
+// The board: opponents on top, weather in the middle, you at the bottom.
+// Free-for-all opponents fold into bars you can expand.
 import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine.dart';
 import '../i18n.dart';
 import '../net.dart';
+import '../prefs.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -14,30 +17,56 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   GameSession get s => widget.session;
   GameState get g => s.state;
   int _msgSeq = 0;
   int _errSeq = 0;
-  bool _lostShown = false;
+  bool _leaving = false;
+  final Set<int> _expanded = {};
 
   @override
   void initState() {
     super.initState();
     _msgSeq = g.msgSeq;
     s.addListener(_onChange);
+    WidgetsBinding.instance.addObserver(this);
+    // Keep the screen on during a game, so the phone does not sleep and
+    // drop the connection.
+    WakelockPlus.enable().catchError((_) {});
+    _save();
   }
 
   @override
   void dispose() {
     s.removeListener(_onChange);
-    s.leave();
+    WidgetsBinding.instance.removeObserver(this);
+    WakelockPlus.disable().catchError((_) {});
+    if (!_leaving) s.leave();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) s.reconnect();
+  }
+
+  /// Persists the game so it can be resumed after the app was closed.
+  void _save() {
+    switch (s.mode) {
+      case SessionMode.local:
+        Prefs.saveResume({'kind': 'local', 'state': g.toJson()});
+      case SessionMode.host:
+        Prefs.saveResume({'kind': 'host', ...s.hostResumeInfo()});
+      case SessionMode.guest:
+        Prefs.saveResume({'kind': 'guest', ...s.guestResumeInfo()});
+    }
   }
 
   void _onChange() {
     if (!mounted) return;
     setState(() {});
+    _save();
     final m = ScaffoldMessenger.of(context);
     if (s.errorSeq != _errSeq) {
       _errSeq = s.errorSeq;
@@ -47,31 +76,33 @@ class _GameScreenState extends State<GameScreen> {
       _msgSeq = g.msgSeq;
       if (g.msg.isNotEmpty) {
         m.hideCurrentSnackBar();
-        m.showSnackBar(SnackBar(content: Text(tms(g.msg)), duration: const Duration(seconds: 3)));
+        m.showSnackBar(SnackBar(content: Text(tms(g.msg)), duration: const Duration(seconds: 4)));
+        // Random outcomes get a dialog so nobody misses them.
+        final random = g.msg.where((x) => const {'monstersKeep', 'skelligeRevive', 'invaderRandom'}.contains(x.first)).toList();
+        if (random.isNotEmpty) _showRandom(random);
       }
-    }
-    if (!s.connected && !_lostShown) {
-      _lostShown = true;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          title: Text(t('disconnected')),
-          content: Text(t('disconnectedBody')),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
-              child: Text(t('backToMenu')),
-            ),
-          ],
-        ),
-      );
     }
   }
 
-  /// Bottom side: this device's player. Top: the opponent.
-  int get bottom => g.sideOf(s.me);
-  int get top => 1 - bottom;
+  void _showRandom(List<Msg> msgs) => showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.casino_outlined, color: G.gold, size: 36),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final m in msgs) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(tm(m), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17))),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+        ),
+      );
+
+  int get mySide => g.sideOf(s.me);
+  List<int> get opponents => [for (var i = 0; i < g.sides.length; i++) if (i != mySide) i];
+
+  /// Seat that acts for [side] in local play.
+  int seatFor(int side) => g.seatsOn(side).first;
+
+  /// Actor for table-wide actions (weather, scorch, pass).
+  int get tableActor => s.isNet ? s.me : g.turn;
 
   void act(Map<String, dynamic> a, {int? actor}) => s.act(a, actor: actor);
 
@@ -80,27 +111,36 @@ class _GameScreenState extends State<GameScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(t('leaveQ')),
+        content: s.isNet ? Text(t('leaveNet')) : null,
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('cancel'))),
           FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(t('leave'))),
         ],
       ),
     );
-    if (ok == true && mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    if (ok != true || !mounted) return;
+    _leaving = true;
+    Prefs.clearResume();
+    await s.leave();
+    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   String get _status {
-    if (g.over != null) return tm(g.over!);
-    if (g.choosing != null) return t('waitChooser', [g.seats[g.choosing!].name]);
-    if (!g.rules.enforcedTurns) return t('round', ['${g.round}']);
-    final turnText = s.isNet
-        ? (g.turn == s.me ? t('yourTurn') : t('theirTurn', [g.seats[g.turn].name]))
-        : t('theirTurn', [g.seats[g.turn].name]);
-    return '${t('round', ['${g.round}'])} · $turnText';
+    final parts = <String>[];
+    final tour = g.tour;
+    if (tour != null) parts.add(t('tourScore', ['${tour.game}', '${tour.wins[0]}', '${tour.wins[1]}']));
+    if (g.over != null) return [...parts, tm(g.over!)].join(' · ');
+    if (g.choosing != null) return [...parts, t('waitChooser', [g.seats[g.choosing!].name])].join(' · ');
+    parts.add(t('round', ['${g.round}']));
+    if (g.rules.enforcedTurns) {
+      parts.add(s.isNet && g.turn == s.me ? t('yourTurn') : t('theirTurn', [g.seats[g.turn].name]));
+    }
+    return parts.join(' · ');
   }
 
   @override
   Widget build(BuildContext context) {
+    final offline = s.offlineSeats;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -108,17 +148,19 @@ class _GameScreenState extends State<GameScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          titleSpacing: 16,
-          title: Text(_status, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          titleSpacing: 4,
+          title: Text(_status, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700), maxLines: 2),
           leading: IconButton(icon: const Icon(Icons.close), onPressed: _leave, tooltip: t('leave')),
           actions: [
             PopupMenuButton<String>(
               onSelected: (v) {
                 if (v == 'new') act({'type': 'newGame'}, actor: s.me);
+                if (v == 'help') showHelpSheet(context);
                 if (v == 'leave') _leave();
               },
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'new', child: Text(t('newGameBtn'))),
+                PopupMenuItem(value: 'help', child: Text(t('menuHelp'))),
                 PopupMenuItem(value: 'leave', child: Text(t('leave'))),
               ],
             ),
@@ -131,14 +173,17 @@ class _GameScreenState extends State<GameScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
                 children: [
+                  if (!s.connected) _banner(t('reconnecting'), Icons.wifi_off, spin: true),
+                  if (offline.isNotEmpty)
+                    _banner(t('offlinePlayers', [offline.map((i) => g.seats[i].name).join(', ')]), Icons.wifi_off),
+                  if (g.tour?.picking ?? false) TournamentPicker(session: s),
                   if (g.choosing != null) _chooser(),
-                  _PlayerBar(screen: this, pi: top),
-                  const SizedBox(height: 4),
-                  for (final r in rowKeys.reversed) _RowView(screen: this, pi: top, row: r),
+                  if (g.isSolo && g.turn == 1 && g.over == null) _banner(t('soloBotTurn'), Icons.style_outlined),
+                  for (final o in opponents) ..._sideBlock(o, top: true),
                   _weather(),
-                  for (final r in rowKeys) _RowView(screen: this, pi: bottom, row: r),
+                  for (final r in rowKeys) _RowView(screen: this, side: mySide, row: r),
                   const SizedBox(height: 4),
-                  _PlayerBar(screen: this, pi: bottom),
+                  _PlayerBar(screen: this, side: mySide),
                 ],
               ),
             ),
@@ -149,9 +194,36 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  List<Widget> _sideBlock(int side, {required bool top}) {
+    final fold = g.isFfa;
+    final open = !fold || _expanded.contains(side);
+    return [
+      _PlayerBar(
+        screen: this,
+        side: side,
+        onTap: fold ? () => setState(() => _expanded.contains(side) ? _expanded.remove(side) : _expanded.add(side)) : null,
+        expanded: open,
+      ),
+      const SizedBox(height: 4),
+      if (open) for (final r in rowKeys.reversed) _RowView(screen: this, side: side, row: r),
+      const SizedBox(height: 6),
+    ];
+  }
+
+  Widget _banner(String text, IconData icon, {bool spin = false}) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: G.row, borderRadius: BorderRadius.circular(10), border: Border.all(color: G.gold)),
+        child: Row(children: [
+          spin ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(icon, color: G.gold),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text)),
+        ]),
+      );
+
   Widget _chooser() {
     final c = g.choosing!;
-    final mine = s.canEdit(c);
+    final mine = !s.isNet || c == s.me;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -178,6 +250,13 @@ class _GameScreenState extends State<GameScreen> {
       'storm': w['ranged']! && w['siege']!,
       'clear': false,
     };
+    const icons = {
+      'melee': Icons.ac_unit,
+      'ranged': Icons.cloud_outlined,
+      'siege': Icons.water_drop_outlined,
+      'storm': Icons.thunderstorm_outlined,
+      'clear': Icons.wb_sunny_outlined,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Wrap(
@@ -187,12 +266,13 @@ class _GameScreenState extends State<GameScreen> {
         children: [
           for (final e in items.entries)
             FilterChip(
+              avatar: Icon(icons[e.key], size: 18, color: e.value ? G.gold : G.muted),
               label: Text(t('wx.${e.key}')),
               selected: e.value,
               showCheckmark: false,
               selectedColor: G.frost,
               side: BorderSide(color: e.value ? G.gold : Colors.transparent),
-              onSelected: (_) => act({'type': 'weather', 'k': e.key}, actor: s.isNet ? s.me : g.turn),
+              onSelected: (_) => act({'type': 'weather', 'k': e.key}, actor: tableActor),
             ),
         ],
       ),
@@ -220,15 +300,17 @@ class _GameScreenState extends State<GameScreen> {
                   ),
           ),
         );
+    // In solo, the virtual opponent's cards are entered on its turn.
+    final addSide = g.isSolo && g.turn == 1 ? 1 : mySide;
     return SafeArea(
       child: Container(
         color: G.wood,
         padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
         child: Row(children: [
-          btn(t('addCard'), () => openAdd(bottom, 'melee'), primary: true),
-          btn(t('scorch'), () => act({'type': 'scorch'}, actor: s.isNet ? s.me : g.turn)),
+          btn(t('addCard'), () => openAdd(addSide, 'melee'), primary: true),
+          btn(t('scorch'), () => act({'type': 'scorch'}, actor: tableActor)),
           if (turns)
-            btn(t('pass'), () => act({'type': 'pass'}, actor: s.isNet ? s.me : g.turn))
+            btn(t('pass'), () => act({'type': 'pass'}, actor: tableActor))
           else
             btn(t('endRound'), () => act({'type': 'endRound'}, actor: s.me)),
           btn(t('undo'), () => act({'type': 'undo'}, actor: s.me)),
@@ -237,110 +319,157 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Future<void> openAdd(int pi, String row) async {
-    if (!s.canEdit(pi)) return;
-    await showAddSheet(context, session: s, side: pi, row: row, submit: submit);
+  Future<void> openAdd(int side, String row) async {
+    if (!s.canEdit(side)) return;
+    await showAddSheet(context, session: s, side: side, row: row, submit: submit);
   }
 
-  /// Sends an add/edit action; in local mode the actor is whoever played it
-  /// (a spy lands on the other player's side).
+  /// Sends an add/edit action; in local play the actor is a player of the
+  /// side the card is played from (a spy lands on another side).
   void submit(Map<String, dynamic> a) {
     final side = a['side'] as int;
-    // Local play: the card is played by a player of that side, or by the
-    // other side for a spy.
-    final playedFrom = a['ab'] == 'spy' ? 1 - side : side;
-    act(a, actor: s.isNet ? s.me : g.seatsOn(playedFrom).first);
+    final from = a['from'] as int? ?? side;
+    act(a, actor: s.isNet ? s.me : seatFor(from));
   }
 
-  void openCard(int pi, String row, CardValue cv) => showCardSheet(context, session: s, pi: pi, row: row, cardId: cv.card.id, submit: submit);
-
-  void openGrave(int pi) => showGraveSheet(context, session: s, pi: pi);
+  void openCard(int side, CardValue cv) => showCardSheet(context, session: s, side: side, cardId: cv.card.id, submit: submit);
+  void openGrave(int side) => showGraveSheet(context, session: s, side: side);
+  void openLeader(int seat) => showLeaderSheet(context, session: s, seat: seat);
 }
 
 class _PlayerBar extends StatelessWidget {
   final _GameScreenState screen;
-  final int pi;
-  const _PlayerBar({required this.screen, required this.pi});
+  final int side;
+  final VoidCallback? onTap;
+  final bool expanded;
+  const _PlayerBar({required this.screen, required this.side, this.onTap, this.expanded = true});
 
   @override
   Widget build(BuildContext context) {
     final g = screen.g;
-    final side = g.sides[pi];
-    final seats = g.seatsOn(pi);
+    final sd = g.sides[side];
+    final seats = g.seatsOn(side);
     final passed = seats.every((i) => g.seats[i].passed);
-    final mine = pi == screen.bottom;
-    final active = g.rules.enforcedTurns && g.sideOf(g.turn) == pi && g.over == null;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: G.wood,
+    final mine = side == screen.mySide;
+    final active = g.rules.enforcedTurns && g.sideOf(g.turn) == side && g.over == null;
+    return Material(
+      color: G.wood,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: active ? G.gold : Colors.transparent, width: 2),
+        side: BorderSide(color: active ? G.gold : Colors.transparent, width: 2),
       ),
-      child: Row(children: [
-        SizedBox(
-          width: 64,
-          child: Text('${g.total(pi)}',
-              textAlign: TextAlign.right,
-              style: G.display.copyWith(fontSize: 42, color: mine ? G.me : G.them)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(g.sideName(pi), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            Text(
-              '${seats.map((i) => t('f.${g.seats[i].faction}')).join(' & ')}${passed ? ' · ${t('passedTag')}' : ''}',
-              style: TextStyle(color: passed ? G.gold : G.muted, fontSize: 13),
-            ),
-          ]),
-        ),
-        Semantics(
-          label: t('gems', ['${side.gems}']),
-          child: Row(children: [
-            for (var i = 0; i < 2; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: Transform.rotate(
-                  angle: 0.785,
-                  child: Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: i < side.gems ? G.gold : Colors.transparent,
-                      border: Border.all(color: G.gold, width: 2),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              SizedBox(
+                width: 64,
+                child: Text('${g.total(side)}',
+                    textAlign: TextAlign.right, style: G.display.copyWith(fontSize: 42, color: mine ? G.me : G.them)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(g.sideName(side),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  Text(
+                    '${seats.map((i) => t('f.${g.seats[i].faction}')).join(' & ')}${passed ? ' · ${t('passedTag')}' : ''}',
+                    style: TextStyle(color: passed ? G.gold : G.muted, fontSize: 13),
                   ),
+                ]),
+              ),
+              if (g.isFfa)
+                Text(t('pts', ['${sd.points}', '${g.ffaTarget}']), style: const TextStyle(color: G.gold, fontWeight: FontWeight.w700))
+              else
+                Semantics(
+                  label: t('gems', ['${sd.gems}']),
+                  child: Row(children: [
+                    for (var i = 0; i < 2; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Transform.rotate(
+                          angle: 0.785,
+                          child: Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: i < sd.gems ? G.gold : Colors.transparent,
+                              border: Border.all(color: G.gold, width: 2),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
                 ),
+              const SizedBox(width: 4),
+              TextButton(
+                onPressed: () => screen.openGrave(side),
+                style: TextButton.styleFrom(foregroundColor: G.ink, minimumSize: const Size(44, 44)),
+                child: Text(t('graveyard', ['${sd.grave.length}']), style: const TextStyle(fontSize: 13)),
+              ),
+              if (onTap != null) Icon(expanded ? Icons.expand_less : Icons.expand_more, color: G.muted),
+            ]),
+            if (seats.any((i) => g.seats[i].leader != null))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final i in seats)
+                    if (g.seats[i].leader != null) _LeaderChip(screen: screen, seat: i),
+                ]),
               ),
           ]),
         ),
-        const SizedBox(width: 6),
-        TextButton(
-          onPressed: () => screen.openGrave(pi),
-          style: TextButton.styleFrom(foregroundColor: G.ink, minimumSize: const Size(44, 44)),
-          child: Text(t('graveyard', ['${side.grave.length}']), style: const TextStyle(fontSize: 13)),
-        ),
-      ]),
+      ),
+    );
+  }
+}
+
+class _LeaderChip extends StatelessWidget {
+  final _GameScreenState screen;
+  final int seat;
+  const _LeaderChip({required this.screen, required this.seat});
+
+  @override
+  Widget build(BuildContext context) {
+    final g = screen.g;
+    final st = g.seats[seat];
+    final ld = st.leaderDef;
+    final blocked = g.leaderBlocked(seat);
+    final spent = st.leaderUsed || blocked;
+    final label = st.leaderLabel.isEmpty ? t('customLeader') : st.leaderLabel;
+    return ActionChip(
+      avatar: Icon(ld?.passive == true ? Icons.auto_awesome : Icons.workspace_premium_outlined,
+          size: 18, color: spent ? G.muted : G.gold),
+      label: Text(label.split(': ').last, style: TextStyle(color: spent ? G.muted : G.ink, fontSize: 13)),
+      backgroundColor: G.row,
+      side: BorderSide(color: spent ? Colors.transparent : G.gold.withValues(alpha: .6)),
+      onPressed: () => screen.openLeader(seat),
     );
   }
 }
 
 class _RowView extends StatelessWidget {
   final _GameScreenState screen;
-  final int pi;
+  final int side;
   final String row;
-  const _RowView({required this.screen, required this.pi, required this.row});
+  const _RowView({required this.screen, required this.side, required this.row});
 
   @override
   Widget build(BuildContext context) {
     final g = screen.g;
     final s = screen.s;
-    final values = g.rowValues(pi, row);
+    final values = g.rowValues(side, row);
     final sum = values.fold(0, (a, x) => a + x.value);
     final weather = g.weather[row]!;
-    final horn = g.sides[pi].horn[row]!;
-    final editable = s.canEdit(pi);
+    final sd = g.sides[side];
+    final horn = sd.horn[row]!;
+    final mard = sd.mardroeme[row]!;
+    final editable = s.canEdit(side);
+    final actor = s.isNet ? s.me : screen.seatFor(side);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
@@ -353,34 +482,42 @@ class _RowView extends StatelessWidget {
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: editable ? () => screen.openAdd(pi, row) : null,
+            onTap: editable ? () => screen.openAdd(side, row) : null,
+            onLongPress: editable ? () => screen.act({'type': 'mardroeme', 'side': side, 'row': row}, actor: actor) : null,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 78),
               child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                 SizedBox(
                   width: 82,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('$sum', style: G.display.copyWith(fontSize: 28)),
-                    Text(t('row.$row'),
-                        textAlign: TextAlign.center, style: const TextStyle(color: G.muted, fontSize: 11, height: 1.1)),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(rowIcon(row), size: 14, color: G.muted),
+                      const SizedBox(width: 4),
+                      Text('$sum', style: G.display.copyWith(fontSize: 26)),
+                    ]),
+                    Text(t('row.$row'), textAlign: TextAlign.center, style: const TextStyle(color: G.muted, fontSize: 11, height: 1.1)),
                     const SizedBox(height: 2),
                     SizedBox(
                       height: 30,
-                      child: TextButton(
-                        onPressed: editable
-                            ? () => screen.act({'type': 'horn', 'side': pi, 'row': row}, actor: g.seatsOn(pi).first)
-                            : null,
+                      child: TextButton.icon(
+                        onPressed: editable ? () => screen.act({'type': 'horn', 'side': side, 'row': row}, actor: actor) : null,
                         style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
                           minimumSize: const Size(44, 30),
                           backgroundColor: horn ? G.gold : Colors.transparent,
                           foregroundColor: horn ? G.cardInk : G.muted,
                           disabledForegroundColor: horn ? G.cardInk : G.muted.withValues(alpha: .5),
                           shape: StadiumBorder(side: BorderSide(color: horn ? G.gold : G.muted.withValues(alpha: .6))),
                         ),
-                        child: Text(t('hornBtn'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                        icon: Icon(abilityIcon('horn'), size: 14),
+                        label: const Text('×2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ),
+                    if (mard)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(abilityIcon('mardroeme'), size: 16, color: G.gold),
+                      ),
                   ]),
                 ),
                 Container(width: 1, height: 64, color: G.gold.withValues(alpha: .3)),
@@ -391,7 +528,7 @@ class _RowView extends StatelessWidget {
                     child: values.isEmpty
                         ? Text(editable ? t('tapToAdd') : '', style: const TextStyle(color: G.muted, fontSize: 13))
                         : Wrap(spacing: 5, runSpacing: 5, children: [
-                            for (final cv in values) CardChip(cv: cv, onTap: () => screen.openCard(pi, row, cv)),
+                            for (final cv in values) CardChip(cv: cv, onTap: () => screen.openCard(side, cv)),
                           ]),
                   ),
                 ),
@@ -417,10 +554,12 @@ class CardChip extends StatelessWidget {
       onTap: onTap,
       child: Container(
         width: 56,
-        height: 68,
+        height: 70,
         padding: const EdgeInsets.fromLTRB(2, 3, 2, 2),
         decoration: BoxDecoration(
-          gradient: c.hero ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF6E3A6), G.parchment]) : null,
+          gradient: c.hero
+              ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF6E3A6), G.parchment])
+              : null,
           color: c.hero ? null : G.parchment,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(color: c.hero ? const Color(0xFFB88A2A) : Colors.transparent, width: 2),
@@ -428,13 +567,51 @@ class CardChip extends StatelessWidget {
         ),
         child: Column(children: [
           Text('${cv.value}', style: G.display.copyWith(fontSize: 24, color: color)),
-          Text(cardLabel(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: G.cardInk, fontSize: 10.5)),
-          Text(cardTag(c),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Color(0xFF6B4A12), fontSize: 9.5, fontWeight: FontWeight.w700)),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (c.hero) const Icon(heroIcon, size: 15, color: Color(0xFF9A6F14)),
+            if (c.ability != 'none') Icon(abilityIcon(c.ability), size: 15, color: const Color(0xFF6B4A12)),
+            if (c.ability == 'bond' && c.group != null)
+              Text(c.group!, style: const TextStyle(color: Color(0xFF6B4A12), fontSize: 11, fontWeight: FontWeight.w700)),
+          ]),
+          if (c.name.isNotEmpty)
+            Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: G.cardInk, fontSize: 10)),
         ]),
       ),
     );
   }
 }
+
+void showHelpSheet(BuildContext context) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t('helpTitle'), style: G.display.copyWith(fontSize: 26)),
+            const SizedBox(height: 12),
+            for (final k in ['help1', 'help2', 'help3', 'help4'])
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(t(k), style: const TextStyle(fontSize: 15))),
+            const SizedBox(height: 4),
+            for (final a in abilityKeys.where((a) => a != 'none'))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(children: [
+                  Icon(abilityIcon(a), size: 20, color: G.gold),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(t('ab.$a'), style: const TextStyle(fontWeight: FontWeight.w700))),
+                ]),
+              ),
+            const SizedBox(height: 8),
+            for (final f in factionKeys)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(text: '${t('f.$f')}: ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(text: t('fp.$f')),
+                ])),
+              ),
+          ]),
+        ),
+      ),
+    );

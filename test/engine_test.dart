@@ -379,4 +379,53 @@ void main() {
       expect(r.seats[0].leader, 'nr_siege');
     });
   });
+
+  group('berserker', () {
+    test('mardroeme transforms berserkers in its row', () {
+      final s = duel(f0: 'sk');
+      add(s, 0, 'melee', 4, ab: 'berserker');
+      add(s, 0, 'melee', 2, ab: 'berserker');
+      add(s, 0, 'melee', 2, ab: 'berserker');
+      act(s, 0, {'type': 'mardroeme', 'row': 'melee'});
+      // Vildkaarl 14 (morale: +1 to others), two young Vildkaarls 8 bonded ×2 +1
+      expect(s.rowSum(0, 'melee'), 14 + 17 + 17);
+      add(s, 0, 'melee', 4, ab: 'berserker');
+      expect(s.sides[0].rows['melee']!.last.str, 14, reason: 'transforms on arrival');
+    });
+
+    test('a unit with mardroeme triggers it', () {
+      final s = duel(f0: 'sk');
+      add(s, 0, 'ranged', 4, ab: 'berserker');
+      add(s, 0, 'ranged', 3, ab: 'mardroeme');
+      expect(s.sides[0].rows['ranged']!.first.transformed, isTrue);
+    });
+  });
+
+  group('summon and decoy', () {
+    test('summon card is replaced when burned and at round end', () {
+      final s = duel();
+      final err = s.apply({'type': 'add', 'side': 0, 'row': 'melee', 'str': 0, 'ab': 'summon', 'name': 'Cow',
+        'sum': {'n': 'Bovine Defense Force', 's': 8, 'r': 'melee'}}, 0, strict: false);
+      expect(err, isNull);
+      final cow = s.sides[0].rows['melee']!.single;
+      act(s, 0, {'type': 'kill', 'id': cow.id});
+      expect(s.sides[0].rows['melee']!.single.name, 'Bovine Defense Force');
+      expect(s.total(0), 8);
+      s.apply({'type': 'add', 'side': 1, 'row': 'ranged', 'str': 0, 'ab': 'summon',
+        'sum': {'n': 'Hemdall', 's': 11, 'r': 'melee', 'h': true}}, 1, strict: false);
+      act(s, 0, {'type': 'endRound'});
+      expect(s.sides[1].rows['melee']!.single.hero, isTrue, reason: 'summoned at round end, stays');
+      expect(s.total(1), 11);
+    });
+
+    test('decoy returns a unit to hand and leaves 0 strength', () {
+      final s = duel();
+      add(s, 0, 'siege', 6);
+      final id = s.sides[0].rows['siege']!.single.id;
+      act(s, 0, {'type': 'decoy', 'id': id});
+      expect(s.total(0), 0);
+      expect(s.sides[0].grave, isEmpty);
+      expect(s.sides[0].rows['siege']!.single.ability, 'decoy');
+    });
+  });
 }

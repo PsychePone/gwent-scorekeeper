@@ -7,10 +7,11 @@
 <title>Gwent Counter</title>
 <!--
   Browser guest client. Served by the host phone's app over the local
-  network (GET /), talks to the same WebSocket as the native app.
-  The host owns the game state; this page only renders it and sends
-  actions. The host injects the string table below for the browser's
-  language. Scoring mirrors GameState.rowValues in lib/engine.dart.
+  network (GET /) and speaks the same WebSocket protocol as the app:
+  hello → room updates → start {seat, state} → state updates; rejoin after
+  a dropped connection. The host owns the game state; this page renders it
+  and sends actions. The host injects the string table and the leader list
+  for the browser's language. Scoring mirrors lib/engine.dart.
 -->
 <style>
 :root{--bg:#17120d;--wood:#241b13;--row:#2e2319;--ink:#efe3c8;--mut:#a8957a;--gold:#d4ab52;--card:#e9dcc0;--cink:#241a10;--up:#2f7a3a;--dn:#b02a1e;--frost:#1f3445;--me:#5fb3b0;--them:#d0614f}
@@ -29,6 +30,8 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .pri{background:var(--gold);color:#1a1209;font-weight:700;border-radius:10px;padding:0 16px}
 .sec{background:var(--wood);border-radius:10px;padding:0 16px}
 .muted{color:var(--mut);font-size:13px}
+.opt{display:block;width:100%;text-align:left;background:var(--wood);border:1px solid transparent;border-radius:10px;padding:10px 12px;margin-bottom:6px}
+.opt.on{border-color:var(--gold);background:var(--row)}.opt b{display:block}.opt span{font-size:12px;color:var(--mut)}
 /* join screen */
 #join{max-width:520px;margin:auto;padding:28px 20px}
 #join h1{font-size:36px;text-align:center;margin:8px 0 6px}
@@ -39,20 +42,27 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .emb b{position:absolute;width:26px;height:26px;background:var(--gold);border:2px solid var(--cink);border-radius:4px;transform:rotate(45deg)}
 /* board */
 #game{display:none}
-.top{position:sticky;top:0;z-index:4;background:var(--bg);padding:10px 12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px}
-.pl{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--wood);border-radius:12px;border:2px solid transparent;margin:4px 0}
+.top{position:sticky;top:0;z-index:4;background:var(--bg);padding:10px 12px;font-weight:700}
+.banner{background:var(--row);border:1px solid var(--gold);border-radius:10px;padding:10px 12px;margin:6px 0}
+.pl{padding:8px 10px;background:var(--wood);border-radius:12px;border:2px solid transparent;margin:4px 0}
+.pl .hd{display:flex;align-items:center;gap:10px}
 .pl.act{border-color:var(--gold)}
 .pl .tot{font-family:Georgia,serif;font-size:42px;font-weight:700;line-height:1;width:64px;text-align:right}
 .pl.me .tot{color:var(--me)}.pl.th .tot{color:var(--them)}
 .pl .nm{flex:1;display:grid}.pl .nm b{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pts{color:var(--gold);font-weight:700;white-space:nowrap}
 .gems{display:flex;gap:7px;padding:0 4px}.gem{width:14px;height:14px;transform:rotate(45deg);border:2px solid var(--gold);border-radius:3px}.gem.on{background:var(--gold)}
 .gbtn{font-size:13px;padding:0 8px}
+.ldr{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ldr button{min-height:34px;font-size:13px;padding:0 10px;border-radius:17px;background:var(--row);border:1px solid #d4ab5299}
+.ldr button.off{color:var(--mut);border-color:transparent}
 .row{display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;background:var(--row);border-radius:8px;padding:5px;min-height:78px;margin-bottom:4px}
 .row.w{background:linear-gradient(90deg,var(--frost),var(--row) 70%)}
 .rl{display:grid;align-content:center;justify-items:center;gap:2px;text-align:center;border-right:1px solid #d4ab524d;padding-right:4px}
 .rl b{font-family:Georgia,serif;font-size:28px;line-height:1}.rl span{font-size:11px;color:var(--mut);line-height:1.1}
 .hn{min-height:30px;font-size:11px;font-weight:700;padding:0 8px;border-radius:15px;border:1px solid var(--mut);color:var(--mut)}
 .hn.on{background:var(--gold);border-color:var(--gold);color:#1a1209}.hn:disabled{opacity:.55}
+.mard{font-size:11px;color:var(--gold);font-weight:700}
 .cards{display:flex;flex-wrap:wrap;gap:5px;align-content:center;align-items:center;min-height:64px}
 .cards.ed{cursor:copy}.cards.ed:empty::after{content:attr(data-e);font-size:13px;color:var(--mut)}
 .card{width:56px;height:68px;background:var(--card);color:var(--cink);border-radius:6px;display:grid;justify-items:center;align-content:start;padding:3px 2px;box-shadow:0 2px 0 #0007;border:2px solid transparent;min-height:0}
@@ -64,7 +74,6 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .wx{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px 0}
 .wx button{font-size:14px;padding:0 12px;border-radius:20px;background:var(--wood);border:1px solid transparent}
 .wx button.on{background:var(--frost);border-color:var(--gold);font-weight:700}
-.choose{background:var(--row);border:1px solid var(--gold);border-radius:10px;padding:12px;margin:6px 0}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--wood);display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:5}
 .bar button{flex:1;border-radius:10px;background:var(--row);font-weight:500;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar .pri{background:var(--gold)}
@@ -80,7 +89,8 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;width:max-content;max-width:92vw;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
 .toast.on{opacity:1}.toast.err{background:var(--them);color:#fff}
 .ov{position:fixed;inset:0;background:#0a0704e0;display:none;align-items:center;justify-content:center;z-index:11;padding:24px;text-align:center}
-.ov.open{display:flex}.ov div{max-width:360px}
+.ov.open{display:flex}.ov>div{max-width:380px;width:100%}
+.mem{background:var(--wood);border-radius:10px;padding:8px 12px;margin:6px 0;text-align:left}
 .spin{width:34px;height:34px;border:3px solid var(--row);border-top-color:var(--gold);border-radius:50%;margin:0 auto 16px;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -96,12 +106,14 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
   <div class="lab" id="jFacL"></div>
   <div class="seg" id="jFac"></div>
   <p class="muted" id="jPerk"></p>
+  <div class="lab" id="jLdL"></div>
+  <div id="jLd"></div>
   <p class="muted" id="jRules"></p>
   <button class="pri" id="jGo"></button>
 </section>
 
 <section id="game">
-  <div class="top"><span id="status"></span></div>
+  <div class="top" id="status"></div>
   <div class="wrap" id="board"></div>
 </section>
 <nav class="bar" id="bar" hidden>
@@ -118,21 +130,24 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 <script>
 {
 const S=/*I18N*/{};
-const ROWS=['melee','ranged','siege'],ABS=['none','bond','morale','horn','spy','medic','muster','agile','scorch'],FACS=['nr','nf','st','mo','sk'],NUMS=[0,1,2,3,4,5,6,7,8,10,15];
-const ME=1; // this browser's seat (the host is seat 0)
-const MY=()=>G.seats[ME].side,OPP=()=>1-MY();
-const turnsOn=()=>G.rules.turns||['team','ffa','solo'].includes(G.rules.mode);
+const LEADERS=/*LEADERS*/[];
+const ROWS=['melee','ranged','siege'],FACS=['nr','nf','st','mo','sk'],NUMS=[0,1,2,3,4,5,6,7,8,10,15];
+const ABS=['none','bond','morale','horn','spy','medic','muster','agile','scorch','berserker','mardroeme','summon'];
+const SUMMON={summonCow:{n:'Bovine Defense Force',s:8,r:'melee',h:false},summonKambi:{n:'Hemdall',s:11,r:'melee',h:true}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function t(k,a=[]){let s=S[k]??k;a.forEach((x,i)=>{s=s.split('{'+i+'}').join(S[x]??(x===''?S.card:x))});return s}
 const tm=m=>t(m[0],m.slice(1)),tms=l=>l.map(tm).join(' · ');
-const store={get(k,d){try{return localStorage.getItem('gc-'+k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem('gc-'+k,v)}catch(e){}}};
+const store={get(k,d){try{return localStorage.getItem('gc-'+k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem('gc-'+k,v)}catch(e){}},del(k){try{localStorage.removeItem('gc-'+k)}catch(e){}}};
 let id=store.get('id','');if(!id){id=Math.random().toString(36).slice(2,14);store.set('id',id)}
 
-let ws=null,G=null,lastSeq=-1,form=null;
+let ws=null,G=null,ME=-1,lastSeq=-1,form=null,started=false,closing=false;
 
 // ---------- join screen ----------
 let fac=store.get('faction','nr');
+const leadersFor=f=>LEADERS.filter(l=>l.f===f||l.id==='custom');
+const leaderOf=f=>store.get('leader_'+f,null);
+const leaderLabel=(ld,ldn)=>ld==='custom'?(ldn||t('customLeader')):(LEADERS.find(l=>l.id===ld)?.name||'');
 function drawJoin(){
   document.documentElement.lang=S.appTitle==='Licznik Gwinta'?'pl':'en';
   $('jTitle').textContent=t('appTitle');$('jIntro').textContent=t('webIntro');
@@ -140,35 +155,58 @@ function drawJoin(){
   $('jFacL').textContent=t('faction');$('jRules').textContent=t('webRulesNote');$('jGo').textContent=t('webJoin');
   $('jFac').innerHTML=FACS.map(f=>`<button data-f="${f}" class="${f===fac?'on':''}">${esc(t('f.'+f))}</button>`).join('');
   $('jPerk').textContent=t('fp.'+fac);
+  $('jLdL').textContent=t('leaderPick');
+  const cur=leaderOf(fac);
+  $('jLd').innerHTML=leadersFor(fac).map(l=>`<button class="opt${cur===l.id?' on':''}" data-ld="${l.id}"><b>${esc(l.id==='custom'?t('customLeader'):l.name)}</b><span>${esc(t('ldd.'+l.id))}</span></button>`).join('')
+    +(cur==='custom'?`<input id="jLdn" maxlength="40" placeholder="${esc(t('leaderNameHint'))}" value="${esc(store.get('leaderName_'+fac,''))}">`:'');
+  const n=$('jLdn');if(n)n.oninput=()=>store.set('leaderName_'+fac,n.value.trim());
 }
 $('jNick').value=store.get('nick','');
 $('jFac').onclick=e=>{const b=e.target.closest('[data-f]');if(b){fac=b.dataset.f;store.set('faction',fac);drawJoin()}};
-$('jGo').onclick=connect;
+$('jLd').onclick=e=>{const b=e.target.closest('[data-ld]');if(!b)return;const cur=leaderOf(fac);if(cur===b.dataset.ld)store.del('leader_'+fac);else store.set('leader_'+fac,b.dataset.ld);drawJoin()};
+$('jGo').onclick=()=>connect(false);
 
 function overlay(html){$('ovBody').innerHTML=html;$('ov').classList.toggle('open',!!html)}
-function connect(){
-  const nick=$('jNick').value.trim()||t('defaultPlayer');store.set('nick',$('jNick').value.trim());
-  overlay(`<div class="spin"></div><p>${esc(t('webWaiting'))}</p>`);
-  try{ws=new WebSocket('ws://'+location.host+'/')}catch(e){fail(t('webNoConn'));return}
-  let accepted=false;
-  ws.onopen=()=>send({t:'hello',v:1,web:true,id,name:nick,faction:fac});
-  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}
-    if(m.t==='accept'){accepted=true}
-    else if(m.t==='state'){if(!G){$('join').style.display='none';$('game').style.display='block';$('bar').hidden=false;overlay('')}G=m.s;render()}
-    else if(m.t==='err'){toast(tm(m.m),true)}
-    else if(m.t==='decline'||m.t==='busy'){fail(t('webDeclined'))}
-    else if(m.t==='bye'){lost()}};
-  ws.onclose=()=>{if(G)lost();else if(!accepted)fail(t('webNoConn'))};
+function profile(){const nick=$('jNick').value.trim()||t('defaultPlayer');store.set('nick',$('jNick').value.trim());const ld=leaderOf(fac);return{id,name:nick,faction:fac,ld,ldn:ld==='custom'?store.get('leaderName_'+fac,''):''}}
+
+/** Opens the socket. rejoin = come back to a running game after a drop or reload. */
+function connect(rejoin){
+  closing=false;
+  if(!rejoin)overlay(`<div class="spin"></div><p>${esc(t('webWaiting'))}</p>`);
+  let s;try{s=new WebSocket('ws://'+location.host+'/')}catch(e){retryLater(rejoin);return}
+  ws=s;
+  s.onopen=()=>send(rejoin?{t:'rejoin',v:2,id,seat:ME}:{t:'hello',v:2,...profile()});
+  s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}
+    if(m.t==='room')drawRoom(m);
+    else if(m.t==='start'){ME=m.seat;G=m.s;startGame()}
+    else if(m.t==='state'){G=m.s;render()}
+    else if(m.t==='err')toast(tm(m.m),true);
+    else if(m.t==='full'||m.t==='started'){store.del('game');started=false;fail(t(m.t==='full'?'roomFull':'roomStarted'))}};
+  s.onclose=()=>{if(ws!==s||closing)return;if(started){const rc=$('rc');if(rc)rc.hidden=false;retryLater(true)}else if(!rejoin)fail(t('webNoConn'));else retryLater(true)};
 }
-function fail(msg){ws&&ws.close();ws=null;overlay(`<p>${esc(msg)}</p><button class="pri" id="ovRetry">${esc(t('webReconnect'))}</button>`);$('ovRetry').onclick=()=>overlay('')}
-function lost(){overlay(`<h2 style="margin-bottom:8px">${esc(t('disconnected'))}</h2><p>${esc(t('disconnectedBody'))}</p><button class="pri" id="ovBack">${esc(t('backToMenu'))}</button>`);$('ovBack').onclick=()=>location.reload()}
-function send(m){ws&&ws.readyState===1&&ws.send(JSON.stringify(m))}
-const act=a=>send({t:'act',a});
+let retryT;function retryLater(rejoin){clearTimeout(retryT);retryT=setTimeout(()=>connect(rejoin),2000)}
+function drawRoom(m){const host=m.members.find(x=>x.host);
+  overlay(`<h2 style="margin-bottom:6px">${esc(t('mode.'+m.mode))}</h2><div class="spin" style="margin:12px auto"></div><p>${esc(t('waitHost',[host?host.name:'?']))}</p>`
+    +m.members.map(x=>`<div class="mem"><b>${esc(x.name)}${x.id===id?' ('+esc(t('you'))+')':''}${m.mode==='team'?' · '+esc(t(x.team===0?'teamA':'teamB')):''}</b><br><span class="muted">${esc(t('f.'+x.faction))}${x.ld?' · '+esc(leaderLabel(x.ld,x.ldn)):''}</span></div>`).join(''))}
+function startGame(){started=true;store.set('game',JSON.stringify({host:location.host,seat:ME}));
+  $('join').style.display='none';$('game').style.display='block';$('bar').hidden=false;overlay('');render()}
+function fail(msg){closing=true;ws&&ws.close();ws=null;overlay(`<p>${esc(msg)}</p><button class="pri" id="ovRetry">${esc(t('webReconnect'))}</button>`);$('ovRetry').onclick=()=>{overlay('');location.reload()}}
+function send(m){if(ws&&ws.readyState===1){ws.send(JSON.stringify(m));return true}return false}
+const act=a=>{if(!send({t:'act',a})){toast(t('errOffline'),true);retryLater(true)}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&started&&(!ws||ws.readyState>1))connect(true)});
 
 // ---------- scoring (mirror of lib/engine.dart) ----------
+const seatsOn=sd=>G.seats.map((x,i)=>i).filter(i=>G.seats[i].side===sd);
+const sideName=sd=>seatsOn(sd).map(i=>G.seats[i].name).join(' & ');
+const MY=()=>G.seats[ME].side;
+const OPPS=()=>G.sides.map((x,i)=>i).filter(i=>i!==MY());
+const turnsOn=()=>G.rules.turns||['team','ffa','solo'].includes(G.rules.mode);
+const blocked=seat=>G.seats.some((x,i)=>x.side!==G.seats[seat].side&&x.ld==='nf_whiteflame');
+const ldActive=(lid,side)=>G.seats.some((x,i)=>x.ld===lid&&!blocked(i)&&(side==null||x.side===side));
 const bk=c=>c.g?'g'+c.g:'s'+c.s;
-function rowValues(pi,r){const P=G.sides[pi],cs=P.rows[r],w=G.w[r],mor=cs.filter(c=>c.a==='morale');
-  return cs.map(c=>{if(c.h)return{c,v:c.s};let v=w?Math.min(c.s,1):c.s;
+function rowValues(pi,r){const P=G.sides[pi],cs=P.rows[r],w=G.w[r],mor=cs.filter(c=>c.a==='morale'),bran=ldActive('sk_bran',pi),tre=ldActive('mo_treacherous');
+  return cs.map(c=>{if(c.h)return{c,v:c.s};let v=w?(bran?Math.ceil(c.s/2):Math.min(c.s,1)):c.s;
+    if(c.a==='spy'&&tre)v*=2;
     if(c.a==='bond')v*=cs.filter(x=>x.a==='bond'&&!x.h&&bk(x)===bk(c)).length;
     v+=mor.filter(m=>m!==c).length;
     if(P.horn[r]||cs.some(x=>x.a==='horn'&&x!==c))v*=2;return{c,v}})}
@@ -179,39 +217,46 @@ const label=c=>c.n||t('card');
 function findCard(cid){for(let pi=0;pi<G.sides.length;pi++)for(const r of ROWS)for(const c of G.sides[pi].rows[r])if(c.id===cid)return{pi,r,c};return null}
 
 // ---------- board ----------
-function status(){
-  if(G.over)return tm(G.over);
-  if(G.choosing!=null)return t('waitChooser',[G.seats[G.choosing].name]);
-  const rnd=t('round',[String(G.round)]);
-  if(!turnsOn())return rnd;
-  return rnd+' · '+(G.turn===ME?t('yourTurn'):t('theirTurn',[G.seats[G.turn].name]));
-}
-const seatsOn=sd=>G.seats.map((x,i)=>i).filter(i=>G.seats[i].side===sd);
-const sideName=sd=>seatsOn(sd).map(i=>G.seats[i].name).join(' & ');
+function status(){const p=[];
+  if(G.tour)p.push(t('tourScore',[String(G.tour.game),String(G.tour.wins[0]),String(G.tour.wins[1])]));
+  if(G.over)return[...p,tm(G.over)].join(' · ');
+  if(G.choosing!=null)return[...p,t('waitChooser',[G.seats[G.choosing].name])].join(' · ');
+  p.push(t('round',[String(G.round)]));
+  if(turnsOn())p.push(G.turn===ME?t('yourTurn'):t('theirTurn',[G.seats[G.turn].name]));
+  return p.join(' · ')}
 function plHTML(pi){const P=G.sides[pi],ss=seatsOn(pi),passed=ss.every(i=>G.seats[i].passed),act=turnsOn()&&G.seats[G.turn].side===pi&&!G.over;
-  return`<div class="pl ${pi===MY()?'me':'th'}${act?' act':''}"><span class="tot">${total(pi)}</span><span class="nm"><b>${esc(sideName(pi))}</b><span class="muted" style="${passed?'color:var(--gold)':''}">${esc(ss.map(i=>t('f.'+G.seats[i].f)).join(' & '))}${passed?' · '+esc(t('passedTag')):''}</span></span><span class="gems" aria-label="${esc(t('gems',[String(P.gems)]))}">${[0,1].map(i=>`<i class="gem${i<P.gems?' on':''}"></i>`).join('')}</span><button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`}
-function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),horn=G.sides[pi].horn[r];
-  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b>${sum}</b><span>${esc(t('row.'+r))}</span><button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button></div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${esc(tag(c))}</span></button>`).join('')}</div></div>`}
-function render(){
+  const ffa=G.rules.mode==='ffa';
+  return`<div class="pl ${pi===MY()?'me':'th'}${act?' act':''}"><div class="hd"><span class="tot">${total(pi)}</span><span class="nm"><b>${esc(sideName(pi))}</b><span class="muted" style="${passed?'color:var(--gold)':''}">${esc(ss.map(i=>t('f.'+G.seats[i].f)).join(' & '))}${passed?' · '+esc(t('passedTag')):''}</span></span>`
+   +(ffa?`<span class="pts">${esc(t('pts',[String(P.pts||0),String(G.seats.length+1)]))}</span>`:`<span class="gems" aria-label="${esc(t('gems',[String(P.gems)]))}">${[0,1].map(i=>`<i class="gem${i<P.gems?' on':''}"></i>`).join('')}</span>`)
+   +`<button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`
+   +(ss.some(i=>G.seats[i].ld)?`<div class="ldr">${ss.filter(i=>G.seats[i].ld).map(i=>{const x=G.seats[i],l=LEADERS.find(q=>q.id===x.ld),off=x.ldu||blocked(i);return`<button data-ldr="${i}" class="${off?'off':''}">${esc(leaderLabel(x.ld,x.ldn).split(': ').pop())}${l&&l.kind==='passive'?' ✦':''}</button>`}).join('')}</div>`:'')+`</div>`}
+function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),P=G.sides[pi],horn=P.horn[r],mard=P.mard&&P.mard[r];
+  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b>${sum}</b><span>${esc(t('row.'+r))}</span><button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${esc(tag(c))}</span></button>`).join('')}</div></div>`}
+function render(){if(!G)return;
   $('status').textContent=status();
   const w=G.w,wx={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};
-  let chooser='';
-  if(G.choosing!=null)chooser=G.choosing===ME
-    ?`<div class="choose"><b>${esc(G.seats[ME].name)}: ${esc(t('chooseStarter'))}</b><div class="seg" style="margin-top:8px">${G.seats.map((x,i)=>`<button class="pri" data-start="${i}">${esc(x.name)}</button>`).join('')}</div></div>`
-    :`<div class="choose">${esc(t('waitChooser',[G.seats[G.choosing].name]))}</div>`;
-  $('board').innerHTML=chooser+plHTML(OPP())+[...ROWS].reverse().map(r=>rowHTML(OPP(),r)).join('')
+  let top=`<div class="banner" id="rc" hidden>${esc(t('reconnecting'))}</div>`;
+  if(G.choosing!=null)top+=G.choosing===ME
+    ?`<div class="banner"><b>${esc(G.seats[ME].name)}: ${esc(t('chooseStarter'))}</b><div class="seg" style="margin-top:8px">${G.seats.map((x,i)=>`<button class="pri" data-start="${i}">${esc(x.name)}</button>`).join('')}</div></div>`
+    :`<div class="banner">${esc(t('waitChooser',[G.seats[G.choosing].name]))}</div>`;
+  if(G.tour&&G.tour.picking){const tr=G.tour;
+    top+=`<div class="banner"><h2 style="font-size:22px">${esc(t('pickTitle',[String(tr.game+1)]))}</h2>`+(tr.picks[ME]==null?`<p>${esc(t('pickFor',[G.seats[ME].name]))}</p><div class="seg">${FACS.filter(f=>!tr.won[ME].includes(f)&&!(ME===tr.last&&f===G.seats[ME].f)).map(f=>`<button class="pri" data-pick="${f}">${esc(t('f.'+f))}</button>`).join('')}</div>`:`<p class="muted">${esc(t('waitPick',[G.seats.filter((x,i)=>tr.picks[i]==null).map(x=>x.name).join(', ')]))}</p>`)+`</div>`}
+  $('board').innerHTML=top+OPPS().map(o=>plHTML(o)+[...ROWS].reverse().map(r=>rowHTML(o,r)).join('')).join('<div style="height:8px"></div>')
     +`<div class="wx">${Object.entries(wx).map(([k,on])=>`<button data-wx="${k}" class="${on?'on':''}">${esc(t('wx.'+k))}</button>`).join('')}</div>`
     +ROWS.map(r=>rowHTML(MY(),r)).join('')+plHTML(MY());
+  $('rc').hidden=!!(ws&&ws.readyState===1);
   $('bAdd').textContent=t('addCard');$('bScorch').textContent=t('scorch');
   $('bPass').textContent=turnsOn()?t('pass'):t('endRound');$('bUndo').textContent=t('undo');
-  if(G.msgSeq!==lastSeq){if(lastSeq>=0&&G.msg.length)toast(tms(G.msg));lastSeq=G.msgSeq}
+  if(G.msgSeq!==lastSeq){if(lastSeq>=0&&G.msg.length){toast(tms(G.msg));const rnd=G.msg.filter(m=>['monstersKeep','skelligeRevive','invaderRandom'].includes(m[0]));if(rnd.length)overlay(`<p style="font-size:18px">${esc(tms(rnd))}</p><button class="pri" id="ovOk">OK</button>`),$('ovOk').onclick=()=>overlay('')}lastSeq=G.msgSeq}
   refreshSheet();
 }
-let toastT;function toast(s,err){const e=$('toast');e.textContent=s;e.className='toast on'+(err?' err':'');clearTimeout(toastT);toastT=setTimeout(()=>e.className='toast',3000)}
+let toastT;function toast(s,err){const e=$('toast');e.textContent=s;e.className='toast on'+(err?' err':'');clearTimeout(toastT);toastT=setTimeout(()=>e.className='toast',3500)}
 
-$('board').onclick=e=>{const b=e.target.closest('[data-c],[data-horn],[data-add],[data-wx],[data-grave],[data-start]');if(!b)return;const d=b.dataset;
+$('board').onclick=e=>{const b=e.target.closest('[data-c],[data-horn],[data-add],[data-wx],[data-grave],[data-start],[data-ldr],[data-pick]');if(!b)return;const d=b.dataset;
   if(d.c)cardSheet(+d.c);else if(d.horn)act({type:'horn',row:d.horn});else if(d.add)addSheet(d.add);
-  else if(d.wx)act({type:'weather',k:d.wx});else if(d.grave)graveSheet(+d.grave);else if(d.start)act({type:'starter',who:+d.start})};
+  else if(d.wx)act({type:'weather',k:d.wx});else if(d.grave)graveSheet(+d.grave);else if(d.start)act({type:'starter',who:+d.start});
+  else if(d.ldr)leaderSheet(+d.ldr);
+  else if(d.pick){const f=d.pick,ld=leaderOf(f);act({type:'pickFaction',f,ld,ldn:ld==='custom'?store.get('leaderName_'+f,''):''})}};
 $('bAdd').onclick=()=>addSheet('melee');
 $('bScorch').onclick=()=>act({type:'scorch'});
 $('bPass').onclick=()=>act({type:turnsOn()?'pass':'endRound'});
@@ -222,54 +267,75 @@ let sheetKind=null;
 function sheet(html,kind){sheetKind=kind;$('pn').innerHTML=html;$('sh').classList.add('open')}
 function close(){sheetKind=null;$('sh').classList.remove('open')}
 $('sh').onclick=e=>{if(e.target.id==='sh')close()};
-function refreshSheet(){if(!sheetKind)return;if(sheetKind.k==='card')cardSheet(sheetKind.id,true);else if(sheetKind.k==='grave')graveSheet(sheetKind.pi)}
+function refreshSheet(){if(!sheetKind)return;if(sheetKind.k==='card')cardSheet(sheetKind.id,true);else if(sheetKind.k==='grave')graveSheet(sheetKind.pi);else if(sheetKind.k==='ldr')leaderSheet(sheetKind.seat)}
 
 function recents(){try{return JSON.parse(store.get('recents','[]'))}catch(e){return[]}}
 function pushRecent(a){const key=x=>[x.name,x.str,x.ab,x.hero].join('|');const r=recents().filter(x=>key(x)!==key(a));r.unshift({name:a.name,str:a.str,ab:a.ab,hero:a.hero,row:a.row});store.set('recents',JSON.stringify(r.slice(0,12)))}
 
-function addSheet(row,card){form=card?{edit:card.id,row:card.r,str:card.s,ab:card.a,hero:card.h,name:card.n}:{row,str:+store.get('lastStr','4'),ab:'none',hero:false,name:''};drawAdd()}
-function drawAdd(){const f=form,rc=f.edit?[]:recents();
+function addSheet(row,card){form=card?{edit:card.id,row:card.r,str:card.s,ab:card.a,hero:card.h,name:card.n,spy:null,sum:card.sum||{...SUMMON.summonCow},ts:card.ts,ta:card.ta}
+  :{row,str:+store.get('lastStr','4'),ab:'none',hero:false,name:'',spy:null,sum:{...SUMMON.summonCow},ts:null,ta:null};drawAdd()}
+function drawAdd(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   sheet(`<h2>${esc(t(f.edit?'editTitle':'addTitle'))}</h2>
   <div class="lab">${esc(t('row'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div>
   <div class="lab">${esc(t('strength'))}</div><div class="seg nums">${NUMS.map(n=>`<button data-f="str" data-v="${n}" class="${f.str===n?'on':''}">${n}</button>`).join('')}<input id="fStr" type="number" inputmode="numeric" min="0" max="99" value="${f.str}" style="width:84px" aria-label="${esc(t('other'))}"></div>
   <div class="lab">${esc(t('perks'))}</div><div class="seg">${ABS.map(k=>`<button data-f="ab" data-v="${k}" class="${f.ab===k?'on':''}">${esc(t('ab.'+k))}</button>`).join('')}<button data-f="hero" class="${f.hero?'on':''}">${esc(t('hero'))}</button></div>
-  ${f.ab==='spy'?`<p class="muted" style="color:var(--gold)">${esc(t('spyHint'))}</p>`:''}
+  ${f.ab==='spy'?(opps.length>1?`<div class="lab">${esc(t('spyTarget'))}</div><div class="seg">${opps.map(o=>`<button data-f="spy" data-v="${o}" class="${(f.spy??opps[0])===o?'on':''}">${esc(sideName(o))}</button>`).join('')}</div>`:`<p class="muted" style="color:var(--gold)">${esc(t('spyHint'))}</p>`):''}
+  ${f.ab==='summon'?`<div class="lab">${esc(t('summonPreset'))}</div><div class="seg">${Object.keys(SUMMON).map(k=>`<button data-f="sum" data-v="${k}" class="${f.sum.n===SUMMON[k].n?'on':''}">${esc(t(k))}</button>`).join('')}</div>`:''}
+  ${f.ab==='berserker'?`<div class="lab">${esc(t('berserkPreset'))}</div><div class="seg"><button data-f="bz" data-v="14" class="${(f.ts??(f.str<=2?8:14))===14?'on':''}">${esc(t('berserkBig'))}</button><button data-f="bz" data-v="8" class="${(f.ts??(f.str<=2?8:14))===8?'on':''}">${esc(t('berserkYoung'))}</button></div>`:''}
   <div class="lab">${esc(t('nameOpt'))}</div><input id="fName" maxlength="24" value="${esc(f.name)}">
   ${rc.length?`<div class="lab">${esc(t('recent'))}</div><div class="seg">${rc.map((r,i)=>`<button data-rec="${i}">${esc(r.name||t('card'))} ${r.str}${r.ab!=='none'?' · '+esc(t('ab.'+r.ab)):''}${r.hero?' ★':''}</button>`).join('')}</div>`:''}
+  ${f.edit?'':`<div class="lab">${esc(t('specialCards'))}</div><div class="seg"><button data-sp="horn">${esc(t('ab.horn'))} → ${esc(t('row.'+f.row))}</button><button data-sp="mardroeme">${esc(t('ab.mardroeme'))} → ${esc(t('row.'+f.row))}</button></div>`}
   <div class="go">${f.edit?`<button class="sec" data-x>${esc(t('cancel'))}</button><button class="pri" data-save>${esc(t('save'))}</button>`:`<button class="sec" data-more>${esc(t('addMore'))}</button><button class="pri" data-ok>${esc(t('add'))}</button>`}</div>`,{k:'add'})}
-function formAction(){const f=form;return{type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),side:f.ab==='spy'?OPP():MY(),row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()}}
+function formAction(){const f=form,opps=OPPS();const a={type:f.edit?'edit':'add',...(f.edit?{id:f.edit}:{}),side:f.ab==='spy'?(f.spy??opps[0]):MY(),row:f.row,str:Math.max(0,f.str|0),ab:f.ab,hero:f.hero,name:f.name.trim()};
+  if(f.ab==='summon')a.sum=f.sum;if(f.ab==='berserker'){a.ts=f.ts;a.ta=f.ta}return a}
 
 function cardSheet(cid,refresh){const fc=findCard(cid);if(!fc){if(refresh)close();return}
   const{pi,c}=fc,v=rowValues(pi,c.r).find(x=>x.c.id===c.id).v,mine=c.o===ME,tg=tag(c);
-  sheet(`<h2>${esc(label(c))}</h2><p class="muted">${esc(t('baseNow',[String(c.s),String(v)]))}${tg?' · '+esc(tg):''} · ${esc(t('row.'+c.r))}</p>
+  sheet(`<h2>${esc(label(c))}</h2><p class="muted">${esc(t('baseNow',[String(c.s),String(v)]))}${tg?' · '+esc(tg):''} · ${esc(t('row.'+c.r))}${c.a==='summon'&&c.sum?' · '+esc(t('summonTo',[c.sum.n||''])):''}</p>
   ${mine?`<div class="go"><button class="pri" data-edit="${c.id}">${esc(t('edit'))}</button><button class="sec" data-dup="${c.id}">${esc(t('duplicate'))}</button></div>
   <div class="go" style="margin-top:8px"><button class="sec" data-kill="${c.id}">${esc(t('toGraveBtn'))}</button></div>
   <div class="lab">${esc(t('row'))}</div><div class="seg">${ROWS.filter(r=>r!==c.r).map(r=>`<button data-mv="${r}" data-id="${c.id}">→ ${esc(t('row.'+r))}</button>`).join('')}</div>
   ${c.a==='bond'&&!c.h?`<div class="lab">${esc(t('bondGroup'))}</div><div class="seg">${['','A','B','C'].map(g=>`<button data-grp="${g}" data-id="${c.id}" class="${(c.g||'')===g?'on':''}">${g||esc(t('auto'))}</button>`).join('')}</div>`:''}`
   :`<p style="color:var(--gold)">${esc(t('readOnly'))}</p>`}
+  ${pi===MY()&&!c.h&&c.a!=='decoy'?`<div class="go"><button class="sec" data-decoy="${c.id}">${esc(t('decoyBtn'))}</button></div>`:''}
   <div class="go"><button class="sec" data-rs="${pi}|${c.r}">${esc(t('rowScorchBtn'))}</button></div>`,{k:'card',id:cid})}
 
-function graveSheet(pi){const P=G.sides[pi];
-  sheet(`<h2>${esc(t('graveTitle',[sideName(pi)]))}</h2><div class="gl" style="margin-top:12px">${P.grave.length?P.grave.map((c,i)=>`<div><span>${esc(label(c))} · ${c.s}${c.h?' ★':''}<br><span class="muted">${esc(t('row.'+c.r))}${tag(c)?' · '+esc(tag(c)):''}</span></span>${pi===MY()?`<button class="sec" data-rev="${i}">${esc(t('revive'))}</button>`:''}</div>`).join(''):`<p class="muted">${esc(t('empty'))}</p>`}</div>
+function graveSheet(pi){const P=G.sides[pi],units=P.grave.map((c,i)=>c.h?-1:i).filter(i=>i>=0);
+  sheet(`<h2>${esc(t('graveTitle',[sideName(pi)]))}</h2>${pi===MY()&&units.length?`<div class="go"><button class="sec" data-rand="1">${esc(t('reviveRandom'))}</button></div>`:''}<div class="gl" style="margin-top:12px">${P.grave.length?P.grave.map((c,i)=>`<div><span>${esc(label(c))} · ${c.s}${c.h?' ★':''}<br><span class="muted">${esc(t('row.'+c.r))}${tag(c)?' · '+esc(tag(c)):''}</span></span>${pi===MY()&&!c.h?`<button class="sec" data-rev="${i}">${esc(t('revive'))}</button>`:''}</div>`).join(''):`<p class="muted">${esc(t('empty'))}</p>`}</div>
   <div class="go"><button class="sec" data-x>${esc(t('close'))}</button></div>`,{k:'grave',pi})}
+
+function leaderSheet(seat){const x=G.seats[seat],l=LEADERS.find(q=>q.id===x.ld);if(!l){close();return}
+  const bl=blocked(seat),usable=seat===ME&&l.kind!=='passive'&&!x.ldu&&!bl;
+  sheet(`<h2>${esc(leaderLabel(x.ld,x.ldn))}</h2><p class="muted">${esc(x.name)} · ${esc(t('f.'+x.f))}</p><p>${esc(t('ldd.'+l.id))}</p>
+  <p style="color:var(--gold)">${bl?esc(t('leaderBlockedTag')):l.kind==='passive'?esc(t('leaderPassiveTag')):x.ldu?esc(t('leaderUsedTag')):''}</p>
+  ${usable?(l.kind==='weather'&&l.arg==='any'?`<div class="lab">${esc(t('pickWeather'))}</div><div class="seg">${ROWS.map(r=>`<button class="pri" data-lw="${r}">${esc(t('wx.'+r))}</button>`).join('')}</div>`:`<div class="go"><button class="pri" data-use="1">${esc(t('useLeader'))}</button></div>`):''}`,{k:'ldr',seat})}
 
 $('pn').addEventListener('input',e=>{if(!form)return;if(e.target.id==='fName')form.name=e.target.value;if(e.target.id==='fStr')form.str=parseInt(e.target.value)||0});
 $('pn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.f){if(d.f==='hero')form.hero=!form.hero;else form[d.f]=d.f==='str'?+d.v:d.v;drawAdd();return}
-  if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',side:r.ab==='spy'?OPP():MY(),row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||''});close();return}
+  if(d.f){const f=form;if(d.f==='hero')f.hero=!f.hero;else if(d.f==='str')f.str=+d.v;else if(d.f==='spy')f.spy=+d.v;
+    else if(d.f==='sum')f.sum={...SUMMON[d.v]};else if(d.f==='bz'){f.ts=+d.v;f.ta=d.v==='8'?'bond':'morale';if(d.v==='8'&&f.str>2)f.str=2;if(d.v==='14'&&f.str<=2)f.str=4}
+    else f[d.f]=d.v;drawAdd();return}
+  if(d.rec!=null){const r=recents()[+d.rec];act({type:'add',side:r.ab==='spy'?OPPS()[0]:MY(),row:r.row||'melee',str:r.str,ab:r.ab,hero:r.hero,name:r.name||''});close();return}
+  if(d.sp){act({type:d.sp,row:form.row});close();return}
   if('ok' in d||'more' in d){const a=formAction();act(a);pushRecent(a);store.set('lastStr',String(a.str));if('ok' in d)close();else{form.name='';drawAdd()}return}
   if('save' in d){act(formAction());close();return}
   if(d.edit){const fc=findCard(+d.edit);if(fc)addSheet(fc.r,fc.c);return}
   if(d.dup){act({type:'dup',id:+d.dup});return}
   if(d.kill){act({type:'kill',id:+d.kill});close();return}
+  if(d.decoy){act({type:'decoy',id:+d.decoy});close();return}
   if(d.mv){act({type:'edit',id:+d.id,row:d.mv});close();return}
   if(d.grp!=null){act({type:'group',id:+d.id,g:d.grp});return}
   if(d.rs){const[pi,r]=d.rs.split('|');act({type:'rowScorch',side:+pi,row:r});close();return}
   if(d.rev!=null){act({type:'revive',side:MY(),i:+d.rev});return}
+  if(d.rand){const P=G.sides[MY()],u=P.grave.map((c,i)=>c.h?-1:i).filter(i=>i>=0);if(u.length)act({type:'revive',side:MY(),i:u[Math.floor(Math.random()*u.length)]});return}
+  if(d.use){act({type:'leader'});close();return}
+  if(d.lw){act({type:'leader',k:d.lw});close();return}
   if('x' in d)close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 
 drawJoin();
+// Came back after a reload or a dropped connection: rejoin the seat.
+try{const g=JSON.parse(store.get('game','null'));if(g&&g.host===location.host){ME=g.seat;started=true;overlay(`<div class="spin"></div><p>${esc(t('reconnecting'))}</p>`);connect(true)}}catch(e){}
 }
 </script>
 </body>

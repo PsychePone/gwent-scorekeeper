@@ -98,3 +98,28 @@ class Choice<T> extends StatelessWidget {
         ],
       );
 }
+
+/// Icons standing in for the symbols printed on the cards.
+IconData rowIcon(String row) => switch (row) {
+      'melee' => Icons.shield_outlined,
+      'ranged' => Icons.gps_fixed,
+      _ => Icons.fort_outlined,
+    };
+
+IconData abilityIcon(String ability) => switch (ability) {
+      'bond' => Icons.handshake_outlined,
+      'morale' => Icons.add_box_outlined,
+      'horn' => Icons.campaign_outlined,
+      'spy' => Icons.visibility_outlined,
+      'medic' => Icons.healing_outlined,
+      'muster' => Icons.groups_outlined,
+      'agile' => Icons.sync,
+      'scorch' => Icons.local_fire_department_outlined,
+      'berserker' => Icons.pets,
+      'mardroeme' => Icons.spa_outlined,
+      'summon' => Icons.change_circle_outlined,
+      'decoy' => Icons.accessibility_new,
+      _ => Icons.block,
+    };
+
+const heroIcon = Icons.star_rounded;
