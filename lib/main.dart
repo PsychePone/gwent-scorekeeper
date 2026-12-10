@@ -17,6 +17,7 @@ Future<void> main() async {
   await CardIcons.init();
   await CardFont.init();
   unawaited(RowEngraving.prewarm());
+  fxAnimate.value = Prefs.fx;
   runApp(const GwentApp());
 }
 

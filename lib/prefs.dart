@@ -42,6 +42,9 @@ class Prefs {
   static void setLeaderName(String faction, String v, {bool opp = false}) =>
       _p.setString('${opp ? 'opp' : ''}leaderName_$faction', v);
 
+  /// Animated table effects (weather, gems).
+  static bool get fx => _p.getBool('fx') ?? true;
+  static set fx(bool v) => _p.setBool('fx', v);
   static bool get turns => _p.getBool('turns') ?? false;
   static set turns(bool v) => _p.setBool('turns', v);
 

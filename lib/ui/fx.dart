@@ -18,42 +18,35 @@ class Wood {
   static const _table = AssetImage('assets/textures/table.webp');
   static const _lane = AssetImage('assets/textures/lane.webp');
 
-  /// The table surface behind everything on the game screen.
+  /// The table surface: one continuous texture under the whole board.
   static const table = BoxDecoration(
     color: G.bg,
     image: DecorationImage(image: _table, repeat: ImageRepeat.repeat, scale: 1.6, alignment: Alignment.topLeft),
   );
 
-  /// A row: the table planks under a darkening mask, cut in like a groove.
-  /// [seed] shifts the grain so neighbouring rows don't look identical.
-  static BoxDecoration lane({bool active = false, int seed = 0}) => BoxDecoration(
-        color: G.row,
+  /// A row: no texture of its own, just a darkening mask over the table it
+  /// sits on, so the grain runs on through the groove.
+  static BoxDecoration lane({bool active = false}) => BoxDecoration(
+        color: const Color(0x70000000),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: active ? G.gold.withValues(alpha: .7) : const Color(0xAA0E0905), width: 1.5),
-        image: DecorationImage(
-          image: _table,
-          repeat: ImageRepeat.repeat,
-          scale: 1.6,
-          alignment: Alignment(((seed * 0.73) % 2) - 1, ((seed * 0.41) % 2) - 1),
-          colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .42), BlendMode.darken),
-        ),
-        // Light catching the lower lip of the groove.
-        boxShadow: const [BoxShadow(color: Color(0x40C9A36A), blurRadius: 0, spreadRadius: .5, offset: Offset(0, 1.5))],
+        border: Border.all(color: active ? G.gold.withValues(alpha: .7) : const Color(0x990E0905), width: 1.5),
+        // Light catching the lower lip of the groove (no blur: cheap).
+        boxShadow: const [BoxShadow(color: Color(0x40C9A36A), spreadRadius: .5, offset: Offset(0, 1.5))],
       );
 
-  /// Panels (player bars): the lane wood, a bit darker.
+  /// Panels (player bars): a raised board, darker, with a lit top edge.
   static BoxDecoration panel({Color border = Colors.transparent}) => BoxDecoration(
-    color: G.wood,
-    borderRadius: BorderRadius.circular(12),
-    border: Border.all(color: border, width: 2),
-    image: DecorationImage(
-      image: _lane,
-      repeat: ImageRepeat.repeat,
-      scale: 2,
-      colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .55), BlendMode.darken),
-    ),
-    boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 6, offset: Offset(0, 3))],
-  );
+        color: G.wood,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border == Colors.transparent ? const Color(0x33C9A36A) : border, width: 2),
+        image: DecorationImage(
+          image: _lane,
+          repeat: ImageRepeat.repeat,
+          scale: 2,
+          colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .55), BlendMode.darken),
+        ),
+        boxShadow: const [BoxShadow(color: Color(0x99000000), offset: Offset(0, 3))],
+      );
 }
 
 /// Inner shadows so a row reads as carved into the table: deep at the top
@@ -136,7 +129,7 @@ class RowEngraving extends StatelessWidget {
                   return Stack(children: [
                     // Lit lower lip, the cut, and a soft shadow inside the cut.
                     Transform.translate(offset: const Offset(0, 1.0), child: _layer(soft, const Color(0x1FC9A06A))),
-                    _layer(sharp, const Color(0xB3060302)),
+                    _layer(sharp, const Color(0x99060302)),
                     Transform.translate(offset: const Offset(0, -.8), child: _layer(soft, const Color(0x40000000))),
                   ]);
                 },
@@ -251,11 +244,16 @@ class _EngraveMask {
 /// A shared, timer-driven clock for the table effects. Unlike an
 /// AnimationController it doesn't make Flutter render every display frame:
 /// the screen is redrawn only on its ticks, and only while something listens.
+/// Whether the table effects animate (Prefs.fx); listened to by effects.
+final fxAnimate = ValueNotifier<bool>(true);
+
 class _Clock extends ChangeNotifier {
   final int fps;
   _Clock(this.fps);
-  static final weather = _Clock(24);
-  static final gems = _Clock(8);
+  // One shared clock: every tick redraws the screen, so they shouldn't
+  // interleave.
+  static final weather = _Clock(15);
+  static final gems = weather;
 
   final _sw = Stopwatch()..start();
   Timer? _timer;
@@ -330,7 +328,7 @@ class _WeatherFxState extends State<WeatherFx> {
   Widget build(BuildContext context) {
     final kind = switch (widget.row) { 'melee' => 0.0, 'ranged' => 1.0, _ => 2.0 };
     // Respect "remove animations" in the system settings.
-    final clock = MediaQuery.of(context).disableAnimations ? _Still.instance : _Clock.weather;
+    final clock = MediaQuery.of(context).disableAnimations || !fxAnimate.value ? _Still.instance : _Clock.weather;
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
@@ -603,7 +601,7 @@ class _RubyGemState extends State<RubyGem> {
       child: CustomPaint(size: Size.square(s), painter: _GemPainter(
             _shader!,
             // Lost gems and "remove animations" don't need to move.
-            !widget.lit || MediaQuery.of(context).disableAnimations ? _Still.instance : _Clock.gems,
+            !widget.lit || MediaQuery.of(context).disableAnimations || !fxAnimate.value ? _Still.instance : _Clock.gems,
             widget.lit,
           )),
     );

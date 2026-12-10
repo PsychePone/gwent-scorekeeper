@@ -160,45 +160,60 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               onSelected: (v) {
                 if (v == 'new') act({'type': 'newGame'}, actor: s.me);
                 if (v == 'help') showHelpSheet(context);
+                if (v == 'fx') setState(() => Prefs.fx = fxAnimate.value = !fxAnimate.value);
                 if (v == 'leave') _leave();
               },
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'new', child: Text(t('newGameBtn'))),
                 PopupMenuItem(value: 'help', child: Text(t('menuHelp'))),
+                PopupMenuItem(value: 'fx', child: Text(fxAnimate.value ? t('fxOn') : t('fxOff'))),
                 PopupMenuItem(value: 'leave', child: Text(t('leave'))),
               ],
             ),
           ],
         ),
         backgroundColor: G.bg,
-        body: DecoratedBox(
-          decoration: Wood.table,
-          child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              // Reversed: the list starts scrolled to the bottom, where your
+        // The table texture scrolls with the board, so the rows (darkened
+        // grooves over the same planks) stay cut into it.
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              // Reversed: the board starts scrolled to the bottom, where your
               // side of the table is; the opponents are above.
-              child: ListView(
-                reverse: true,
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                children: [
-                  if (!s.connected) _banner(t('reconnecting'), Icons.wifi_off, spin: true),
-                  if (offline.isNotEmpty)
-                    _banner(t('offlinePlayers', [offline.map((i) => g.seats[i].name).join(', ')]), Icons.wifi_off),
-                  if (g.tour?.picking ?? false) TournamentPicker(session: s),
-                  if (g.choosing != null && s.isNet && g.choosing != s.me)
-                    _banner(t('waitChooser', [g.seats[g.choosing!].name]), Icons.hourglass_empty),
-                  if (g.isSolo && g.turn == 1 && g.over == null) _banner(t('soloBotTurn'), Icons.style_outlined),
-                  for (final o in opponents) ..._sideBlock(o, top: true),
-                  _weather(),
-                  for (final r in rowKeys) _RowView(screen: this, side: mySide, row: r),
-                  const SizedBox(height: 4),
-                  _PlayerBar(screen: this, side: mySide),
-                ].reversed.toList(),
+              reverse: true,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: DecoratedBox(
+                  decoration: Wood.table,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!s.connected) _banner(t('reconnecting'), Icons.wifi_off, spin: true),
+                            if (offline.isNotEmpty)
+                              _banner(t('offlinePlayers', [offline.map((i) => g.seats[i].name).join(', ')]), Icons.wifi_off),
+                            if (g.tour?.picking ?? false) TournamentPicker(session: s),
+                            if (g.choosing != null && s.isNet && g.choosing != s.me)
+                              _banner(t('waitChooser', [g.seats[g.choosing!].name]), Icons.hourglass_empty),
+                            if (g.isSolo && g.turn == 1 && g.over == null) _banner(t('soloBotTurn'), Icons.style_outlined),
+                            for (final o in opponents) ..._sideBlock(o, top: true),
+                            _weather(),
+                            for (final r in rowKeys) _RowView(screen: this, side: mySide, row: r),
+                            const SizedBox(height: 4),
+                            _PlayerBar(screen: this, side: mySide),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
           ),
         ),
         bottomNavigationBar: _actions(),
@@ -547,7 +562,7 @@ class _RowView extends StatelessWidget {
         color: Colors.transparent,
         clipBehavior: Clip.antiAlias,
         child: Ink(
-          decoration: Wood.lane(seed: rowKeys.indexOf(row) + side * 3),
+          decoration: Wood.lane(),
           child: Stack(children: [
             const Positioned.fill(child: Recess()),
             Positioned.fill(child: RowEngraving(row: row)),
