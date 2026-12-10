@@ -25,6 +25,54 @@ const factionKeys = ['nr', 'nf', 'st', 'mo', 'sk'];
 /// Game modes. `tournament` is a duel wrapped in a best-of-3 match.
 const modeKeys = ['duel', 'tournament', 'team', 'ffa', 'solo'];
 
+/// Leader cards (The Witcher 3 set; Skellige leaders from Blood and Wine).
+/// kind: weather | clear | horn | scorch | scorch10 | agile | graves |
+///       remind | passive. `arg` is a row or weather key.
+class LeaderDef {
+  final String id;
+  final String faction;
+  final String name;
+  final String kind;
+  final String? arg;
+  const LeaderDef(this.id, this.faction, this.name, this.kind, [this.arg]);
+  bool get passive => kind == 'passive';
+}
+
+const leaders = <LeaderDef>[
+  LeaderDef('nr_temeria', 'nr', 'Foltest: King of Temeria', 'weather', 'ranged'),
+  LeaderDef('nr_lordcmd', 'nr', 'Foltest: Lord Commander of the North', 'clear'),
+  LeaderDef('nr_medell', 'nr', 'Foltest: Son of Medell', 'scorch', 'ranged'),
+  LeaderDef('nr_siege', 'nr', 'Foltest: The Siegemaster', 'horn', 'siege'),
+  LeaderDef('nr_steel', 'nr', 'Foltest: The Steel-Forged', 'scorch10', 'siege'),
+  LeaderDef('nf_emperor', 'nf', 'Emhyr var Emreis: Emperor of Nilfgaard', 'remind'),
+  LeaderDef('nf_majesty', 'nf', 'Emhyr var Emreis: His Imperial Majesty', 'weather', 'siege'),
+  LeaderDef('nf_invader', 'nf', 'Emhyr var Emreis: Invader of the North', 'passive'),
+  LeaderDef('nf_relentless', 'nf', 'Emhyr var Emreis: The Relentless', 'remind'),
+  LeaderDef('nf_whiteflame', 'nf', 'Emhyr var Emreis: The White Flame', 'passive'),
+  LeaderDef('st_daisy', 'st', 'Francesca Findabair: Daisy of the Valley', 'passive'),
+  LeaderDef('st_hope', 'st', 'Francesca Findabair: Hope of the Aen Seidhe', 'agile'),
+  LeaderDef('st_pureblood', 'st', 'Francesca Findabair: Pureblood Elf', 'weather', 'melee'),
+  LeaderDef('st_queen', 'st', 'Francesca Findabair: Queen of Dol Blathanna', 'scorch10', 'melee'),
+  LeaderDef('st_beautiful', 'st', 'Francesca Findabair: The Beautiful', 'horn', 'ranged'),
+  LeaderDef('mo_treacherous', 'mo', 'Eredin Bréacc Glas: The Treacherous', 'passive'),
+  LeaderDef('mo_bringer', 'mo', 'Eredin: Bringer of Death', 'remind'),
+  LeaderDef('mo_redriders', 'mo', 'Eredin: Commander of the Red Riders', 'weather', 'any'),
+  LeaderDef('mo_destroyer', 'mo', 'Eredin: Destroyer of Worlds', 'remind'),
+  LeaderDef('mo_wildhunt', 'mo', 'Eredin: King of the Wild Hunt', 'horn', 'melee'),
+  LeaderDef('sk_crach', 'sk', 'Crach an Craite', 'graves'),
+  LeaderDef('sk_bran', 'sk', 'King Bran', 'passive'),
+  LeaderDef('custom', '', '', 'remind'),
+];
+
+LeaderDef? leaderById(String? id) {
+  for (final l in leaders) {
+    if (l.id == id) return l;
+  }
+  return null;
+}
+
+List<LeaderDef> leadersFor(String faction) => [...leaders.where((l) => l.faction == faction), leaderById('custom')!];
+
 /// Who starts round 2 onwards in duel-style modes. The manual: the winner.
 const nextRoundRules = ['winner', 'loser', 'alternate'];
 
@@ -85,13 +133,39 @@ class Seat {
   /// Solo mode: the virtual opponent, driven from this device.
   bool bot;
 
-  Seat(this.name, this.faction, {this.side = 0, this.bot = false});
+  /// Leader card id (see [leaders]) and, for `custom`, its typed name.
+  String? leader;
+  String leaderName;
+  bool leaderUsed = false;
 
-  Map<String, dynamic> toJson() => {'name': name, 'f': faction, 'side': side, 'passed': passed, if (bot) 'bot': true};
+  Seat(this.name, this.faction, {this.side = 0, this.bot = false, this.leader, this.leaderName = ''});
 
-  factory Seat.fromJson(Map<String, dynamic> j) =>
-      Seat(j['name'] as String, j['f'] as String, side: j['side'] as int, bot: (j['bot'] ?? false) as bool)
-        ..passed = (j['passed'] ?? false) as bool;
+  LeaderDef? get leaderDef => leaderById(leader);
+
+  /// Leader name for display.
+  String get leaderLabel => leader == 'custom' ? leaderName : (leaderDef?.name ?? '');
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'f': faction,
+        'side': side,
+        'passed': passed,
+        if (bot) 'bot': true,
+        if (leader != null) 'ld': leader,
+        if (leaderName.isNotEmpty) 'ldn': leaderName,
+        if (leaderUsed) 'ldu': true,
+      };
+
+  factory Seat.fromJson(Map<String, dynamic> j) => Seat(
+        j['name'] as String,
+        j['f'] as String,
+        side: j['side'] as int,
+        bot: (j['bot'] ?? false) as bool,
+        leader: j['ld'] as String?,
+        leaderName: (j['ldn'] ?? '') as String,
+      )
+        ..passed = (j['passed'] ?? false) as bool
+        ..leaderUsed = (j['ldu'] ?? false) as bool;
 }
 
 class Side {
@@ -262,6 +336,21 @@ class GameState {
   /// Display name of a side: the seat name, or "A & B" for a team.
   String sideName(int side) => seatsOn(side).map((i) => seats[i].name).join(' & ');
 
+  /// A seat's leader is cancelled by an opposing White Flame.
+  bool leaderBlocked(int seat) => [
+        for (var i = 0; i < seats.length; i++)
+          if (sideOf(i) != sideOf(seat) && seats[i].leader == 'nf_whiteflame') i
+      ].isNotEmpty;
+
+  /// Whether a passive leader ability is in play (optionally on one side).
+  bool leaderActive(String id, {int? side}) {
+    for (var i = 0; i < seats.length; i++) {
+      if (seats[i].leader != id || leaderBlocked(i)) continue;
+      if (side == null || sideOf(i) == side) return true;
+    }
+    return false;
+  }
+
   void _setupChooser(Random rnd) {
     choosing = null;
     final st = [for (var i = 0; i < seats.length; i++) if (seats[i].faction == 'st' && !seats[i].bot) i];
@@ -338,9 +427,14 @@ class GameState {
     final sd = sides[side];
     final cs = sd.rows[r]!;
     final morale = cs.where((c) => c.ability == 'morale').toList();
+    final bran = leaderActive('sk_bran', side: side);
+    final treacherous = leaderActive('mo_treacherous');
     return cs.map((c) {
       if (c.hero) return CardValue(c, c.str);
-      var v = weather[r]! ? min(c.str, 1) : c.str;
+      // King Bran: units only lose half their strength in bad weather.
+      var v = weather[r]! ? (bran ? (c.str / 2).ceil() : min(c.str, 1)) : c.str;
+      // Eredin The Treacherous doubles every spy (both players).
+      if (c.ability == 'spy' && treacherous) v *= 2;
       if (c.ability == 'bond') {
         v *= cs.where((x) => x.ability == 'bond' && !x.hero && _bondKey(x) == _bondKey(c)).length;
       }
@@ -396,9 +490,9 @@ class GameState {
   }
 
   /// Row scorch (e.g. Villentretenmerth): only if the row totals 10 or more.
-  Msg _rowScorch(int side, String r) {
+  Msg _rowScorch(int side, String r, {bool threshold = true}) {
     final sum = rowSum(side, r);
-    if (sum < 10) return ['rowScorchLow', 'row.$r', sideName(side), '$sum'];
+    if (threshold && sum < 10) return ['rowScorchLow', 'row.$r', sideName(side), '$sum'];
     final units = rowValues(side, r).where((x) => !x.card.hero).toList();
     final m = units.fold(0, (a, x) => max(a, x.value));
     if (m <= 0) return ['scorchNone'];
@@ -418,7 +512,7 @@ class GameState {
   int _otherSide(int side) => sides.length == 2 ? 1 - side : side;
 
   /// Actions that use up the player's turn in turn mode.
-  static const _turnActions = {'add', 'weather', 'horn', 'scorch'};
+  static const _turnActions = {'add', 'weather', 'horn', 'scorch', 'leader'};
 
   /// Applies action [a] performed by seat [actor]. Returns an error
   /// message, or null on success. [strict] = network game: a player may
@@ -459,6 +553,8 @@ class GameState {
         final f = a['f'] as String;
         if (!t.allowed(actor, seats[actor].faction).contains(f)) return ['errFactionLocked'];
         t.picks[actor] = f;
+        seats[actor].leader = a['ld'] as String?;
+        seats[actor].leaderName = (a['ldn'] ?? '') as String;
         if (t.picks.every((x) => x != null)) _startTournamentGame(rnd);
         return null;
 
@@ -543,14 +639,22 @@ class GameState {
         // Team play shares one graveyard per team.
         final gs = (a['side'] ?? mySide) as int;
         if (strict && gs != mySide) return ['errNotYourGrave'];
-        final i = a['i'] as int;
+        var i = a['i'] as int;
         if (i < 0 || i >= sides[gs].grave.length) return ['errNoCard'];
+        var invader = false;
+        if (leaderActive('nf_invader')) {
+          // Emhyr Invader of the North: restored units are chosen at random.
+          final pool = [for (var k = 0; k < sides[gs].grave.length; k++) if (!sides[gs].grave[k].hero) k];
+          if (pool.isEmpty) return ['errNoCard'];
+          i = pool[rnd.nextInt(pool.length)];
+          invader = true;
+        }
         final c = sides[gs].grave.removeAt(i);
         // A spy goes back to an opponent's side, never its owner's.
         final target = c.ability == 'spy' ? (a['to'] as int? ?? _otherSide(gs)) : gs;
         sides[target].rows[c.row]!.add(c);
         _say([
-          ['revived', c.name]
+          [invader ? 'invaderRandom' : 'revived', c.name]
         ]);
         return null;
 
@@ -590,6 +694,21 @@ class GameState {
       case 'rowScorch':
         _say([_rowScorch(a['side'] as int, a['row'] as String)]);
         return null;
+
+      case 'leader':
+        final seat = seats[actor];
+        final ld = seat.leaderDef;
+        if (ld == null) return ['errNoLeader'];
+        if (ld.passive) return ['errLeaderPassive'];
+        if (seat.leaderUsed) return ['errLeaderUsed'];
+        if (leaderBlocked(actor)) return ['errLeaderBlocked'];
+        final res = _useLeader(actor, ld, a);
+        if (res == null) return ['errLeaderArg'];
+        seat.leaderUsed = true;
+        _say([
+          ['leaderUsed', seat.name, seat.leaderLabel],
+          ...res,
+        ]);
 
       case 'pass':
         if (!turns) return ['errNoTurns'];
@@ -637,6 +756,78 @@ class GameState {
     return null;
   }
 
+  /// Applies a leader ability. Returns extra messages, or null when a
+  /// required choice (e.g. which weather) is missing.
+  List<Msg>? _useLeader(int actor, LeaderDef ld, Map<String, dynamic> a) {
+    final mySide = sideOf(actor);
+    switch (ld.kind) {
+      case 'weather':
+        final k = ld.arg == 'any' ? a['k'] as String? : ld.arg;
+        if (k == null || !rowKeys.contains(k)) return null;
+        weather[k] = true;
+        return [
+          ['wxOn', 'wx.$k']
+        ];
+      case 'clear':
+        for (final r in rowKeys) {
+          weather[r] = false;
+        }
+        return [
+          ['wxClear']
+        ];
+      case 'horn':
+        sides[mySide].horn[ld.arg!] = true;
+        return [
+          ['hornOn', 'row.${ld.arg}']
+        ];
+      case 'scorch':
+      case 'scorch10':
+        // Hits the opponent's row (each opponent in free-for-all).
+        final target = a['side'] as int?;
+        return [
+          for (var o = 0; o < sides.length; o++)
+            if (o != mySide && (target == null || target == o)) _rowScorch(o, ld.arg!, threshold: ld.kind == 'scorch10'),
+        ];
+      case 'agile':
+        return [_optimiseAgile(mySide)];
+      case 'graves':
+        for (final s in sides) {
+          s.grave.clear();
+        }
+        return [
+          ['gravesShuffled']
+        ];
+      default:
+        return [
+          ['ldr.${ld.id}']
+        ];
+    }
+  }
+
+  /// Francesca Hope of the Aen Seidhe: move agile units to the row where
+  /// they add the most.
+  Msg _optimiseAgile(int side) {
+    var moved = 0;
+    final sd = sides[side];
+    for (final from in ['melee', 'ranged']) {
+      final to = from == 'melee' ? 'ranged' : 'melee';
+      for (final c in [...sd.rows[from]!.where((c) => c.ability == 'agile' && !c.hero)]) {
+        final before = total(side);
+        sd.rows[from]!.remove(c);
+        sd.rows[to]!.add(c);
+        c.row = to;
+        if (total(side) > before) {
+          moved++;
+        } else {
+          sd.rows[to]!.remove(c);
+          sd.rows[from]!.add(c);
+          c.row = from;
+        }
+      }
+    }
+    return ['agileMoved', '$moved'];
+  }
+
   void _advanceTurn(int actor, String type, Random rnd) {
     if (isSolo) {
       if (actor == 1) {
@@ -662,6 +853,7 @@ class GameState {
   void _reset(Random rnd, {required bool keepTour}) {
     for (final s in seats) {
       s.passed = false;
+      s.leaderUsed = false;
     }
     sides = [for (var i = 0; i < sides.length; i++) Side()];
     for (final r in rowKeys) {

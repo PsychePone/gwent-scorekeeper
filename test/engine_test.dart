@@ -293,4 +293,90 @@ void main() {
       expect(solo(me: 'st').turn, 0);
     });
   });
+
+  group('leaders', () {
+    GameState withLeaders(String l0, String l1, {String f0 = 'nr', String f1 = 'mo'}) => GameState.create(
+          [Seat('A', f0, leader: l0), Seat('B', f1, leader: l1)],
+          MatchRules(mode: 'duel'),
+          rnd: Random(1),
+        );
+
+    test('active leader once per game; horn leader', () {
+      final s = withLeaders('nr_siege', 'mo_wildhunt');
+      add(s, 0, 'siege', 5);
+      expect(act(s, 0, {'type': 'leader'}), isNull);
+      expect(s.rowSum(0, 'siege'), 10);
+      expect(act(s, 0, {'type': 'leader'}), ['errLeaderUsed']);
+    });
+
+    test('weather leaders, any-weather needs a choice', () {
+      final s = withLeaders('nr_temeria', 'mo_redriders');
+      act(s, 0, {'type': 'leader'});
+      expect(s.weather['ranged'], isTrue);
+      expect(act(s, 1, {'type': 'leader'}), ['errLeaderArg']);
+      expect(act(s, 1, {'type': 'leader', 'k': 'siege'}), isNull);
+      expect(s.weather['siege'], isTrue);
+    });
+
+    test('Son of Medell burns without threshold, Steel-Forged needs 10', () {
+      final s = withLeaders('nr_medell', 'mo_wildhunt');
+      add(s, 1, 'ranged', 3);
+      act(s, 0, {'type': 'leader'});
+      expect(s.total(1), 0);
+      final t = withLeaders('nr_steel', 'mo_wildhunt');
+      add(t, 1, 'siege', 3);
+      act(t, 0, {'type': 'leader'});
+      expect(t.total(1), 3);
+    });
+
+    test('White Flame cancels the opponent leader', () {
+      final s = withLeaders('nr_siege', 'nf_whiteflame', f1: 'nf');
+      expect(act(s, 0, {'type': 'leader'}), ['errLeaderBlocked']);
+    });
+
+    test('Treacherous doubles spies; King Bran halves weather', () {
+      final s = withLeaders('nr_siege', 'mo_treacherous');
+      add(s, 1, 'melee', 4, ab: 'spy', side: 0);
+      expect(s.rowSum(0, 'melee'), 8);
+      final b = withLeaders('sk_bran', 'mo_wildhunt', f0: 'sk');
+      add(b, 0, 'melee', 7);
+      add(b, 1, 'melee', 7);
+      act(b, 0, {'type': 'weather', 'k': 'melee'});
+      expect(b.rowSum(0, 'melee'), 4);
+      expect(b.rowSum(1, 'melee'), 1);
+    });
+
+    test('Invader of the North revives a random non-hero unit', () {
+      final s = withLeaders('nr_siege', 'nf_invader', f1: 'nf');
+      add(s, 0, 'melee', 4);
+      add(s, 0, 'melee', 9, hero: true);
+      add(s, 0, 'melee', 6);
+      act(s, 0, {'type': 'endRound'});
+      expect(s.sides[0].grave.length, 3);
+      act(s, 0, {'type': 'revive', 'i': 1});
+      expect(s.msg.first.first, 'invaderRandom');
+      expect(s.sides[0].units.single.hero, isFalse);
+    });
+
+    test('Hope of the Aen Seidhe moves agile units to the better row', () {
+      final s = withLeaders('st_hope', 'mo_wildhunt', f0: 'st');
+      act(s, 0, {'type': 'starter', 'who': 0});
+      add(s, 0, 'melee', 5, ab: 'agile');
+      add(s, 0, 'ranged', 2);
+      act(s, 0, {'type': 'horn', 'row': 'ranged'});
+      act(s, 0, {'type': 'leader'});
+      expect(s.sides[0].rows['ranged']!.length, 2);
+      expect(s.total(0), 14);
+    });
+
+    test('leader survives json and resets on new game', () {
+      final s = withLeaders('nr_siege', 'mo_wildhunt');
+      act(s, 0, {'type': 'leader'});
+      final r = GameState.decode(s.encode());
+      expect(r.seats[0].leaderUsed, isTrue);
+      r.apply({'type': 'newGame'}, 0, strict: false);
+      expect(r.seats[0].leaderUsed, isFalse);
+      expect(r.seats[0].leader, 'nr_siege');
+    });
+  });
 }
