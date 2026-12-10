@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'i18n.dart';
 import 'prefs.dart';
 import 'ui/card_icons.dart';
+import 'ui/fx.dart';
 import 'ui/menu.dart';
 import 'ui/theme.dart';
 import 'updater.dart';
@@ -13,6 +16,7 @@ Future<void> main() async {
   await Updater.init();
   await CardIcons.init();
   await CardFont.init();
+  unawaited(RowEngraving.prewarm());
   runApp(const GwentApp());
 }
 

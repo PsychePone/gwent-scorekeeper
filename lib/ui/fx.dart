@@ -2,6 +2,7 @@
 // animated weather drawn over a row by a fragment shader.
 
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -9,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../engine.dart';
 import 'card_icons.dart';
 import 'theme.dart';
 
@@ -94,20 +96,25 @@ class RowEngraving extends StatelessWidget {
   final double size;
   const RowEngraving({super.key, required this.row, this.size = 62});
 
-  Widget _layer(ui.Image? mask, Color c, {double blur = 0}) {
-    Widget w = mask == null
-        ? Icon(rowIcon(row), size: size * .8, color: c)
-        : RawImage(
-            image: mask,
-            width: size,
-            height: size,
-            color: c,
-            colorBlendMode: BlendMode.srcIn,
-            filterQuality: FilterQuality.medium,
-          );
-    if (blur > 0) w = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: w);
-    return w;
+  /// Builds the masks in the background at app start, so they are ready
+  /// before the first game opens.
+  static Future<void> prewarm() async {
+    for (final r in rowKeys) {
+      final p = CardIcons.path('row.$r');
+      if (p != null) await _EngraveMask.of(p);
+    }
   }
+
+  Widget _layer(ui.Image? mask, Color c) => mask == null
+      ? Icon(rowIcon(row), size: size * .8, color: c)
+      : RawImage(
+          image: mask,
+          width: size,
+          height: size,
+          color: c,
+          colorBlendMode: BlendMode.srcIn,
+          filterQuality: FilterQuality.medium,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -117,27 +124,23 @@ class RowEngraving extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(left: 89),
         child: Center(
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: FutureBuilder<ui.Image?>(
-              future: path == null ? null : _EngraveMask.of(path),
-              builder: (context, snap) {
-                if (path != null && snap.data == null) return const SizedBox();
-                final m = snap.data;
-                return Stack(children: [
-                  // Lit lower lip, the cut, and a soft shadow inside the cut.
-                  Transform.translate(
-                    offset: const Offset(0, 1.0),
-                    child: Opacity(opacity: .12, child: _layer(m, const Color(0xFFC9A06A), blur: .5)),
-                  ),
-                  _layer(m, const Color(0xB3060302)),
-                  Transform.translate(
-                    offset: const Offset(0, -.8),
-                    child: Opacity(opacity: .25, child: _layer(m, const Color(0xFF000000), blur: 1.2)),
-                  ),
-                ]);
-              },
+          child: RepaintBoundary(
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: FutureBuilder<(ui.Image, ui.Image)?>(
+                future: path == null ? null : _EngraveMask.of(path),
+                builder: (context, snap) {
+                  if (path != null && snap.data == null) return const SizedBox();
+                  final (sharp, soft) = snap.data ?? (null, null);
+                  return Stack(children: [
+                    // Lit lower lip, the cut, and a soft shadow inside the cut.
+                    Transform.translate(offset: const Offset(0, 1.0), child: _layer(soft, const Color(0x1FC9A06A))),
+                    _layer(sharp, const Color(0xB3060302)),
+                    Transform.translate(offset: const Offset(0, -.8), child: _layer(soft, const Color(0x40000000))),
+                  ]);
+                },
+              ),
             ),
           ),
         ),
@@ -150,15 +153,27 @@ class RowEngraving extends StatelessWidget {
 /// symbol: key out the bright medallion, scale up, blur and re-threshold,
 /// which rounds off the pixel steps. Computed once per icon at runtime.
 class _EngraveMask {
-  static final _cache = <String, Future<ui.Image?>>{};
-  static Future<ui.Image?> of(String path) => _cache[path] ??= _build(path).catchError((_) => null);
+  static final _cache = <String, Future<(ui.Image, ui.Image)?>>{};
 
-  static Future<ui.Image?> _build(String path) async {
+  /// The mask and a blurred copy of it (for the soft shadow), so nothing has
+  /// to be blurred while drawing.
+  static Future<(ui.Image, ui.Image)?> of(String path) => _cache[path] ??= _build(path).catchError((_) => null);
+
+  static Future<(ui.Image, ui.Image)?> _build(String path) async {
     final data = await rootBundle.load(path);
     final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     final src = (await codec.getNextFrame()).image;
     final w = src.width, h = src.height;
-    final px = (await src.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!;
+    final bytes = (await src.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!.buffer.asUint8List();
+    // The pixel work runs off the UI thread so the board doesn't stutter.
+    final (sharp, soft) = await Isolate.run(() => _masks(bytes, w, h));
+    return (await _image(sharp, _n), await _image(soft, _n));
+  }
+
+  static const _n = 384;
+
+  static (Float64List, Float64List) _masks(Uint8List rgbaIn, int w, int h) {
+    final px = ByteData.sublistView(rgbaIn);
     // Darkness of the symbol, inside the medallion's inner circle only.
     final m = Float64List(w * h);
     for (var y = 0; y < h; y++) {
@@ -170,7 +185,7 @@ class _EngraveMask {
         m[y * w + x] = r < w * .41 ? ((.55 - luma) / .3).clamp(0.0, 1.0) * a : 0;
       }
     }
-    const n = 384;
+    const n = _n;
     // Bicubic (Catmull-Rom) upscale: smoother diagonals than bilinear.
     double cr(double p0, double p1, double p2, double p3, double t) =>
         p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
@@ -209,15 +224,23 @@ class _EngraveMask {
     }
 
     big = pass(pass(big, true), false);
-    final rgba = Uint8List(n * n * 4);
+    final sharp = Float64List(n * n);
     for (var i = 0; i < n * n; i++) {
       // Wide enough ramp to stay anti-aliased after scaling down.
       var a = ((big[i] - .28) / .3).clamp(0.0, 1.0);
-      a = a * a * (3 - 2 * a);
+      sharp[i] = a * a * (3 - 2 * a);
+    }
+    final soft = pass(pass(sharp, true), false);
+    return (sharp, soft);
+  }
+
+  static Future<ui.Image> _image(Float64List alpha, int n) {
+    final rgba = Uint8List(n * n * 4);
+    for (var i = 0; i < n * n; i++) {
       rgba[i * 4] = 255;
       rgba[i * 4 + 1] = 255;
       rgba[i * 4 + 2] = 255;
-      rgba[i * 4 + 3] = (a * 255).round();
+      rgba[i * 4 + 3] = (alpha[i] * 255).round();
     }
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(rgba, n, n, ui.PixelFormat.rgba8888, done.complete);
@@ -225,30 +248,55 @@ class _EngraveMask {
   }
 }
 
-/// Passes on an animation's ticks at most [fps] times a second, so
-/// shader effects don't redraw at the display's full refresh rate.
-class _Throttle extends ChangeNotifier {
-  final Animation<double> anim;
-  final double fps;
-  final double span;
-  double _last = -1;
-  _Throttle(this.anim, this.fps, this.span) {
-    anim.addListener(_tick);
-  }
-  double get seconds => anim.value * span;
-  void _tick() {
-    final now = seconds;
-    if (now < _last || now - _last >= 1 / fps) {
-      _last = now;
-      notifyListeners();
-    }
+/// A shared, timer-driven clock for the table effects. Unlike an
+/// AnimationController it doesn't make Flutter render every display frame:
+/// the screen is redrawn only on its ticks, and only while something listens.
+class _Clock extends ChangeNotifier {
+  final int fps;
+  _Clock(this.fps);
+  static final weather = _Clock(24);
+  static final gems = _Clock(8);
+
+  final _sw = Stopwatch()..start();
+  Timer? _timer;
+
+  /// Seconds, wrapping every 10 minutes to keep shader inputs small.
+  double get seconds => (_sw.elapsedMilliseconds / 1000) % 600;
+
+  /// 0..1 over 12 s, for the painter fallbacks.
+  double get value => (seconds % 12) / 12;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(Duration(milliseconds: 1000 ~/ fps), (_) => notifyListeners());
   }
 
   @override
-  void dispose() {
-    anim.removeListener(_tick);
-    super.dispose();
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _timer?.cancel();
+      _timer = null;
+    }
   }
+
+  // Shared for the app's lifetime.
+  @override
+  // ignore: must_call_super
+  void dispose() {}
+}
+
+/// A clock that never ticks, for "remove animations".
+class _Still extends _Clock {
+  _Still() : super(1);
+  static final instance = _Still();
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
+  @override
+  double get seconds => 3;
 }
 
 /// Weather over a row: frost (close combat), fog (ranged), rain (siege).
@@ -259,10 +307,8 @@ class WeatherFx extends StatefulWidget {
   State<WeatherFx> createState() => _WeatherFxState();
 }
 
-class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMixin {
+class _WeatherFxState extends State<WeatherFx> {
   static Future<ui.FragmentProgram?>? _program;
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
-  late final _Throttle _tick = _Throttle(_c, 30, 60);
   ui.FragmentShader? _shader;
 
   @override
@@ -275,20 +321,7 @@ class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMix
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Respect "remove animations" in the system settings.
-    if (MediaQuery.of(context).disableAnimations) {
-      _c.stop();
-    } else if (!_c.isAnimating) {
-      _c.repeat();
-    }
-  }
-
-  @override
   void dispose() {
-    _tick.dispose();
-    _c.dispose();
     _shader?.dispose();
     super.dispose();
   }
@@ -296,15 +329,17 @@ class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final kind = switch (widget.row) { 'melee' => 0.0, 'ranged' => 1.0, _ => 2.0 };
+    // Respect "remove animations" in the system settings.
+    final clock = MediaQuery.of(context).disableAnimations ? _Still.instance : _Clock.weather;
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
           painter: _shader != null
-              ? _ShaderPainter(_shader!, _tick, kind)
+              ? _ShaderPainter(_shader!, clock, kind)
               : switch (widget.row) {
-                  'melee' => _FrostPainter(_c),
-                  'ranged' => _FogPainter(_c),
-                  _ => _RainPainter(_c),
+                  'melee' => _FrostPainter(clock),
+                  'ranged' => _FogPainter(clock),
+                  _ => _RainPainter(clock),
                 },
           child: const SizedBox.expand(),
         ),
@@ -315,7 +350,7 @@ class _WeatherFxState extends State<WeatherFx> with SingleTickerProviderStateMix
 
 class _ShaderPainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final _Throttle t;
+  final _Clock t;
   final double kind;
   _ShaderPainter(this.shader, this.t, this.kind) : super(repaint: t);
 
@@ -350,7 +385,7 @@ class _ShaderPainter extends CustomPainter {
 // ---------------- Frost ----------------
 
 class _FrostPainter extends CustomPainter {
-  final Animation<double> t;
+  final _Clock t;
   _FrostPainter(this.t) : super(repaint: t);
 
   static final _crystals = _makeCrystals();
@@ -430,7 +465,7 @@ class _FrostPainter extends CustomPainter {
 // ---------------- Fog ----------------
 
 class _FogPainter extends CustomPainter {
-  final Animation<double> t;
+  final _Clock t;
   _FogPainter(this.t) : super(repaint: t);
 
   static final _puffs = () {
@@ -466,7 +501,7 @@ class _FogPainter extends CustomPainter {
 // ---------------- Rain ----------------
 
 class _RainPainter extends CustomPainter {
-  final Animation<double> t;
+  final _Clock t;
   _RainPainter(this.t) : super(repaint: t);
 
   static final _drops = () {
@@ -522,10 +557,8 @@ class RubyGem extends StatefulWidget {
   State<RubyGem> createState() => _RubyGemState();
 }
 
-class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
+class _RubyGemState extends State<RubyGem> {
   static Future<ui.FragmentProgram?>? _program;
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
-  late final _Throttle _tick = _Throttle(_c, 12, 60);
   ui.FragmentShader? _shader;
 
   @override
@@ -538,19 +571,7 @@ class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.of(context).disableAnimations) {
-      _c.stop();
-    } else if (!_c.isAnimating) {
-      _c.repeat();
-    }
-  }
-
-  @override
   void dispose() {
-    _tick.dispose();
-    _c.dispose();
     _shader?.dispose();
     super.dispose();
   }
@@ -579,14 +600,19 @@ class _RubyGemState extends State<RubyGem> with SingleTickerProviderStateMixin {
       );
     }
     return RepaintBoundary(
-      child: CustomPaint(size: Size.square(s), painter: _GemPainter(_shader!, _tick, widget.lit)),
+      child: CustomPaint(size: Size.square(s), painter: _GemPainter(
+            _shader!,
+            // Lost gems and "remove animations" don't need to move.
+            !widget.lit || MediaQuery.of(context).disableAnimations ? _Still.instance : _Clock.gems,
+            widget.lit,
+          )),
     );
   }
 }
 
 class _GemPainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final _Throttle t;
+  final _Clock t;
   final bool lit;
   _GemPainter(this.shader, this.t, this.lit) : super(repaint: t);
 
