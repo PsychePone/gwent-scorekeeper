@@ -1,11 +1,13 @@
 // The board: opponents on top, weather in the middle, you at the bottom.
 // Free-for-all opponents fold into bars you can expand.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine.dart';
 import '../i18n.dart';
 import '../net.dart';
+import '../nfc.dart';
 import '../prefs.dart';
 import 'card_icons.dart';
 import 'fx.dart';
@@ -39,6 +41,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     WakelockPlus.enable().catchError((_) {});
     _save();
     _maybeChooser();
+    // Cards with NFC tags: holding one to the phone plays it.
+    if (CardTags.supported) CardTags.listen(_onTag);
   }
 
   @override
@@ -46,13 +50,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     s.removeListener(_onChange);
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable().catchError((_) {});
+    if (CardTags.supported) CardTags.stop();
     if (!_leaving) s.leave();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) s.reconnect();
+    if (state == AppLifecycleState.resumed) {
+      s.reconnect();
+      // The NFC reader is tied to the foreground; start it again.
+      if (CardTags.supported) CardTags.stop().then((_) => CardTags.listen(_onTag));
+    }
   }
 
   /// Persists the game so it can be resumed after the app was closed.
@@ -266,6 +275,61 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     showQrDialog(context, ip == null || port == null ? null : 'http://$ip:$port/');
   }
+
+  /// A card tag was read: play the card it holds.
+  Future<void> _onTag(Map<String, dynamic>? card) async {
+    if (!mounted) return;
+    if (card == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('nfcBlank'))));
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    final type = (card['type'] ?? 'add') as String;
+    // Whose card: yours online; in one-device play the player to move, or ask.
+    int? side;
+    if (s.isNet) {
+      side = mySide;
+    } else if (g.rules.enforcedTurns) {
+      side = g.sideOf(g.turn);
+    } else {
+      side = await _pick<int>(t('nfcPickSide'), {for (var i = 0; i < g.sides.length; i++) i: g.sideName(i)});
+    }
+    if (side == null || !mounted) return;
+    switch (type) {
+      case 'add':
+        final a = {...card, 'type': 'add', 'from': side, 'side': side};
+        if (a['ab'] == 'spy') a['side'] = [for (var i = 0; i < g.sides.length; i++) if (i != side) i].first;
+        if (a['ab'] == 'muster') {
+          final res = await showMusterDialog(context, initial: const [], defaultStr: (a['str'] ?? 0) as int, row: '${a['row']}');
+          if (res == null || !mounted) return;
+          if (res.isNotEmpty) a['extra'] = res;
+        }
+        submit(a);
+        if (a['ab'] == 'medic' && mounted) await runMedic(context, s, side);
+      case 'horn' || 'mardroeme':
+        final row = await _pick<String>(t('nfcPickRow'), {for (final r in rowKeys) r: t('row.$r')});
+        if (row == null) return;
+        act({'type': type, 'side': side, 'row': row}, actor: s.isNet ? s.me : seatFor(side));
+      case 'decoy':
+        await openAdd(side, 'melee', tab: 1);
+      default:
+        act(card, actor: tableActor);
+    }
+  }
+
+  Future<T?> _pick<T>(String title, Map<T, String> options) => showDialog<T>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(title),
+          children: [
+            for (final e in options.entries)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, e.key),
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(e.value, style: const TextStyle(fontSize: 16))),
+              ),
+          ],
+        ),
+      );
 
   bool _chooserOpen = false;
 

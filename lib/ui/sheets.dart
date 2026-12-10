@@ -65,8 +65,19 @@ class AddCardPanel extends StatefulWidget {
 
   /// 0 = unit, 1 = special card, 2 = weather.
   final int tab;
+
+  /// Card-tag mode: the panel describes a card to write to an NFC tag
+  /// instead of playing it. Gets the finished action.
+  final Future<void> Function(Map<String, dynamic> a)? program;
   const AddCardPanel(
-      {super.key, required this.session, required this.side, required this.row, this.edit, this.tab = 0, required this.submit});
+      {super.key,
+      required this.session,
+      required this.side,
+      required this.row,
+      this.edit,
+      this.tab = 0,
+      required this.submit,
+      this.program});
   @override
   State<AddCardPanel> createState() => AddCardPanelState();
 }
@@ -98,6 +109,7 @@ class AddCardPanelState extends State<AddCardPanel> {
   GameSession get s => widget.session;
   GameState get g => s.state;
   bool get editing => widget.edit != null;
+  bool get programming => widget.program != null;
 
   /// The side the card is played from (yours; in local play, the chosen one).
   int get fromSide => s.isNet ? g.sideOf(s.me) : side;
@@ -157,6 +169,11 @@ class AddCardPanelState extends State<AddCardPanel> {
       });
 
   void _special(String type) {
+    // A tag doesn't fix the row: it's chosen when the card is played.
+    if (programming) {
+      widget.program!({'type': type});
+      return;
+    }
     Navigator.of(context).pop();
     s.act({'type': type, 'side': fromSide, 'row': row}, actor: actorFor(s, fromSide));
   }
@@ -171,6 +188,10 @@ class AddCardPanelState extends State<AddCardPanel> {
       );
 
   void _table(Map<String, dynamic> a) {
+    if (programming) {
+      widget.program!(a);
+      return;
+    }
     Navigator.of(context).pop();
     s.act(a, actor: s.isNet ? s.me : (g.rules.enforcedTurns ? g.turn : actorFor(s, fromSide)));
   }
@@ -183,7 +204,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(editing ? t('editTitle') : t('playCard'), style: G.display.copyWith(fontSize: 26)),
+            if (!programming) Text(editing ? t('editTitle') : t('playCard'), style: G.display.copyWith(fontSize: 26)),
             const SizedBox(height: 12),
             if (!editing) ...[
               LayoutBuilder(builder: (context, box) {
@@ -215,7 +236,7 @@ class AddCardPanelState extends State<AddCardPanel> {
               }),
               const SizedBox(height: 12),
             ],
-            if (!s.isNet && tab != 2) ...[
+            if (!s.isNet && tab != 2 && !programming) ...[
               Label(t('side')),
               Choice(
                 options: {for (var i = 0; i < g.sides.length; i++) i: g.sideName(i)},
@@ -232,7 +253,7 @@ class AddCardPanelState extends State<AddCardPanel> {
   }
 
   List<Widget> _unitTab() {
-    final recents = editing ? <Map<String, dynamic>>[] : Prefs.recents;
+    final recents = editing || programming ? <Map<String, dynamic>>[] : Prefs.recents;
     return [
       Label(t('row')),
       RowGrid(value: row, onChanged: (r) => setState(() => row = r)),
@@ -318,6 +339,14 @@ class AddCardPanelState extends State<AddCardPanel> {
         ]),
       ],
       const SizedBox(height: 16),
+      if (programming)
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+          icon: const Icon(Icons.nfc),
+          label: Text(t('nfcWrite')),
+          onPressed: () => widget.program!(_action()),
+        )
+      else
       Row(children: [
         if (!editing)
           Expanded(
@@ -415,7 +444,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         onTap: () => _special('horn'),
       ),
       _tile(icon: specialScorchGlyph(size: 24, color: G.cardInk), title: t('scorch'), sub: t('sp.scorch'), onTap: () => _table({'type': 'scorch'})),
-      _tile(icon: abilityGlyph('decoy', size: 24, color: G.cardInk), title: t('ab.decoy'), sub: t('sp.decoy'), onTap: () => setState(() => picking = true)),
+      _tile(icon: abilityGlyph('decoy', size: 24, color: G.cardInk), title: t('ab.decoy'), sub: t('sp.decoy'), onTap: () => programming ? widget.program!({'type': 'decoy'}) : setState(() => picking = true)),
       _tile(
         icon: abilityGlyph('mardroeme', size: 24, color: G.cardInk),
         title: '${t('ab.mardroeme')} · ${t('row.$row')}',

@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import '../engine.dart';
 import '../i18n.dart';
 import '../net.dart';
+import '../nfc.dart';
 import '../prefs.dart';
 import '../updater.dart';
 import 'game.dart';
+import 'nfc_cards.dart';
 import 'setup.dart';
 import 'theme.dart';
 
@@ -119,6 +121,12 @@ class _MenuScreenState extends State<MenuScreen> {
                     onTap: () => _go(SetupKind.create)),
                 _MenuTile(icon: Icons.wifi_find, title: t('menuJoin'), sub: t('menuJoinSub'), onTap: () => _go(SetupKind.join)),
                 _MenuTile(icon: Icons.phone_android, title: t('menuLocal'), sub: t('menuLocalSub'), onTap: () => _go(SetupKind.local)),
+                if (CardTags.supported)
+                  _MenuTile(
+                      icon: Icons.nfc,
+                      title: t('nfcTitle'),
+                      sub: t('nfcSub'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NfcCardsScreen()))),
                 _MenuTile(icon: Icons.menu_book_outlined, title: t('menuHelp'), onTap: () => showHelpSheet(context)),
                 const SizedBox(height: 24),
                 Text(t('version', ['${Updater.version} (${Updater.build})']),
