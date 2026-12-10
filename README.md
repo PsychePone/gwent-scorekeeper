@@ -14,7 +14,7 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **Tight Bond pairs automatically**: cards in the same row with the same base strength count as a bond. Manual groups A/B/C cover the rare case of two different bond units with equal strength.
 - **Scorch and Row Scorch, graveyard with Medic revive (or a random revive), spies** (a spy goes to the opponent's side but still belongs to whoever played it), **Decoy**.
 - **Physical-edition abilities:** Berserker + Mardroeme (Berserker → Vildkaarl 14 with Morale, Young Berserker → Young Vildkaarl 8 with Tight Bond) and Summon (when the card leaves the battlefield, including at the end of a round, its side-deck card takes its place: Cow → Bovine Defense Force, Kambi → Hemdall, or your own).
-- **Card icons** for rows and abilities, like the symbols on the cards.
+- **Original card icons** for rows, abilities, weather and factions (the hero card uses a gold star).
 - **Random outcomes are drawn by the app** and shown in a dialog: which Monsters unit stays, which cards Skellige revives, random revives.
 - **All five standard factions** with their perks: Northern Realms (draw a card after each round won), Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
 - **Two turn modes** for duels: free play, or enforced turns where a round ends when everyone has passed. You can also choose who starts the first round and the rounds after it (by default the round winner, as the manual says). Every setup choice is remembered.
@@ -22,11 +22,9 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **One-device mode** for counting both sides on a single phone (duel, tournament, solo).
 - **Self-update** (Android): the app checks GitHub Releases on launch, then downloads and installs the new APK.
 
-## Known limitation: the icons
+## Card icons and copyright
 
-The biggest drawback of the app right now is that the row and ability icons don't match the ones printed on the cards. The app uses generic Material icons (a shield for close combat, a paw for Berserker and so on) instead of the original symbols.
-
-That's because most of this code was written with Claude, which is quite particular about what it will put into an app: the original card icons are CD Projekt artwork, so it wouldn't copy them into a public repository. If you own the cards and want the real symbols, you'll have to add them yourself for personal use: drop the image files into `assets/card_icons/` on the `card-icons` branch (see [assets/card_icons/README.md](assets/card_icons/README.md)). That branch builds as a pre-release and updates only from its own releases.
+The row, ability, weather and faction icons in `assets/card_icons/` are artwork from The Witcher 3: Wild Hunt and the Gwent card game. They are the property of CD PROJEKT S.A. (CD PROJEKT RED). This is a free, non-commercial fan project, not affiliated with or endorsed by CD PROJEKT. The icons are included for personal use only and will be removed on request. Gwent, The Witcher and related marks are trademarks of CD PROJEKT S.A.
 
 ## Install
 

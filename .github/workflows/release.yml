@@ -4,7 +4,7 @@ name: Build and release
 # tagged v1.0.<run number>. The app checks the latest release on launch
 # and offers the update.
 
-# The card-icons branch (main + a personal icon set in assets/card_icons/)
+# The card-icons branch (kept in sync with main)
 # is published as a pre-release, so the in-app updater on main ignores it.
 
 on:

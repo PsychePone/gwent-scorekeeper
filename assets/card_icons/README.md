@@ -34,5 +34,6 @@ named like `Tw3_gwent_close_combat.webp` works as-is:
 | Clear Weather | `clear_weather` or `clear` |
 | Factions | `northern_realms`, `nilfgaard`, `scoiatael`, `monsters`, `deck_skellige` |
 
-Only add images you have the right to use. On the main branch this folder
-stays empty; the `card-icons` branch is meant for personal icon sets.
+The bundled icons are artwork from The Witcher 3: Wild Hunt and are the
+property of CD PROJEKT S.A. (CD PROJEKT RED). They are used in this free,
+non-commercial fan project for personal use only.
