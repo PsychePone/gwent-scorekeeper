@@ -90,7 +90,6 @@ class AddCardPanelState extends State<AddCardPanel> {
   late int? toStr = widget.edit?.toStr;
 
   // Several cards in one move: identical copies, or cards pulled by Muster.
-  int count = 1;
   final List<Map<String, dynamic>> pulled = [];
   late String? toAb = widget.edit?.toAbility;
 
@@ -123,7 +122,6 @@ class AddCardPanelState extends State<AddCardPanel> {
         'name': name.text.trim(),
         if (ab == 'summon') 'sum': {...summon, 'n': sumName.text.trim(), 's': int.tryParse(sumStr.text) ?? 0},
         if (ab == 'berserker') ...{'ts': toStr, 'ta': toAb},
-        if (!editing && count > 1) 'count': count,
         if (!editing && ab == 'muster' && pulled.isNotEmpty) 'extra': [...pulled],
       };
 
@@ -146,7 +144,6 @@ class AddCardPanelState extends State<AddCardPanel> {
       setState(() {
         name.clear();
         pulled.clear();
-        count = 1;
       });
     }
   }
@@ -280,11 +277,6 @@ class AddCardPanelState extends State<AddCardPanel> {
       ],
       if (ab == 'summon') ..._summonFields(),
       if (ab == 'berserker') ..._berserkFields(),
-      if (!editing) ...[
-        const SizedBox(height: 8),
-        Label(t('count')),
-        Choice<int>(options: {for (var n = 1; n <= 5; n++) n: '×$n'}, value: count, onChanged: (v) => setState(() => count = v)),
-      ],
       const SizedBox(height: 8),
       Label(t('nameOpt')),
       TextField(controller: name, maxLength: 24, decoration: const InputDecoration(counterText: '')),
