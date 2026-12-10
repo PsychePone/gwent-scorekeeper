@@ -170,7 +170,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 900),
+              // Reversed: the list starts scrolled to the bottom, where your
+              // side of the table is; the opponents are above.
               child: ListView(
+                reverse: true,
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
                 children: [
                   if (!s.connected) _banner(t('reconnecting'), Icons.wifi_off, spin: true),
@@ -184,7 +187,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   for (final r in rowKeys) _RowView(screen: this, side: mySide, row: r),
                   const SizedBox(height: 4),
                   _PlayerBar(screen: this, side: mySide),
-                ],
+                ].reversed.toList(),
               ),
             ),
           ),
@@ -241,40 +244,39 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Active weather between the two halves of the table. Weather cards are
+  /// played from the play-card panel.
   Widget _weather() {
     final w = g.weather;
-    final items = <String, bool>{
-      'melee': w['melee']!,
-      'ranged': w['ranged']!,
-      'siege': w['siege']!,
-      'storm': w['ranged']! && w['siege']!,
-      'clear': false,
-    };
-    const icons = {
-      'melee': Icons.ac_unit,
-      'ranged': Icons.cloud_outlined,
-      'siege': Icons.water_drop_outlined,
-      'storm': Icons.thunderstorm_outlined,
-      'clear': Icons.wb_sunny_outlined,
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final e in items.entries)
-            FilterChip(
-              avatar: Icon(icons[e.key], size: 18, color: e.value ? G.gold : G.muted),
-              label: Text(t('wx.${e.key}')),
-              selected: e.value,
-              showCheckmark: false,
-              selectedColor: G.frost,
-              side: BorderSide(color: e.value ? G.gold : Colors.transparent),
-              onSelected: (_) => act({'type': 'weather', 'k': e.key}, actor: tableActor),
-            ),
-        ],
+    final on = [
+      if (w['melee']!) 'melee',
+      if (w['ranged']! && w['siege']!) 'storm' else ...[if (w['ranged']!) 'ranged', if (w['siege']!) 'siege'],
+    ];
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => openAdd(mySide, 'melee', tab: 2),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(children: [
+          const Expanded(child: Divider(color: G.row, thickness: 2)),
+          const SizedBox(width: 10),
+          if (on.isEmpty)
+            const Icon(Icons.wb_sunny_outlined, size: 18, color: G.muted)
+          else
+            for (final k in on)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Chip(
+                  avatar: Icon(weatherIcon(k), size: 16, color: G.gold),
+                  label: Text(t('wx.$k'), style: const TextStyle(fontSize: 12)),
+                  backgroundColor: G.frost,
+                  side: const BorderSide(color: G.gold),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+          const SizedBox(width: 10),
+          const Expanded(child: Divider(color: G.row, thickness: 2)),
+        ]),
       ),
     );
   }
@@ -282,6 +284,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Widget _actions() {
     final turns = g.rules.enforcedTurns;
     Widget btn(String label, VoidCallback onTap, {bool primary = false}) => Expanded(
+          flex: primary ? 3 : 2,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3),
             child: primary
@@ -307,21 +310,35 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         color: G.wood,
         padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
         child: Row(children: [
-          btn(t('addCard'), () => openAdd(addSide, 'melee'), primary: true),
-          btn(t('scorch'), () => act({'type': 'scorch'}, actor: tableActor)),
+          btn(t('playCard'), () => openAdd(addSide, 'melee'), primary: true),
           if (turns)
             btn(t('pass'), () => act({'type': 'pass'}, actor: tableActor))
           else
             btn(t('endRound'), () => act({'type': 'endRound'}, actor: s.me)),
-          btn(t('undo'), () => act({'type': 'undo'}, actor: s.me)),
+          // Undo as an icon keeps room for the two text buttons.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: IconButton.outlined(
+              tooltip: t('undo'),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(52, 48),
+                foregroundColor: G.ink,
+                backgroundColor: G.wood,
+                side: const BorderSide(color: G.row),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => act({'type': 'undo'}, actor: s.me),
+              icon: const Icon(Icons.undo),
+            ),
+          ),
         ]),
       ),
     );
   }
 
-  Future<void> openAdd(int side, String row) async {
+  Future<void> openAdd(int side, String row, {int tab = 0}) async {
     if (!s.canEdit(side)) return;
-    await showAddSheet(context, session: s, side: side, row: row, submit: submit);
+    await showAddSheet(context, session: s, side: side, row: row, tab: tab, submit: submit);
   }
 
   /// Sends an add/edit action; in local play the actor is a player of the

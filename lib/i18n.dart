@@ -5,7 +5,10 @@ import 'dart:ui';
 
 import 'engine.dart';
 
-final bool _pl = PlatformDispatcher.instance.locale.languageCode == 'pl';
+bool _pl = PlatformDispatcher.instance.locale.languageCode == 'pl';
+
+/// Overrides the language (used by screenshot tests).
+void setPolish(bool v) => _pl = v;
 
 String t(String key, [List<String> args = const []]) {
   var s = (_pl ? _plStrings[key] : null) ?? _enStrings[key] ?? key;
@@ -309,6 +312,24 @@ const _enStrings = <String, String>{
   'leaveNet': 'Leaving ends the game for everyone. A dropped connection does not — just reopen the app.',
   'oppLeader': 'Opponent leader',
   'qrInRoom': 'Show QR for a browser player',
+  // play-card panel
+  'tabUnit': 'Unit',
+  'tabSpecial': 'Special',
+  'tabWeather': 'Weather',
+  'playCard': 'Play a card',
+  'sp.horn': 'Doubles the strength of all units on the chosen row. One per row.',
+  'sp.scorch': 'Destroys the strongest unit(s) on the whole battlefield, heroes excluded.',
+  'sp.decoy': 'Swap with one of your units; that unit goes back to your hand.',
+  'sp.mardroeme': 'Transforms all berserkers on the chosen row.',
+  'wxd.melee': 'Close combat units have strength 1 (both players).',
+  'wxd.ranged': 'Ranged units have strength 1 (both players).',
+  'wxd.siege': 'Siege units have strength 1 (both players).',
+  'wxd.storm': 'Ranged and siege units have strength 1 (both players).',
+  'wxd.clear': 'Removes all weather from the battlefield.',
+  'onRow': 'On row',
+  'activeTag': 'active',
+  'decoyPick': 'Tap the unit that goes back to your hand',
+  'noUnits': 'No units on your side',
   // engine messages
   'starts': '{0} goes first',
   'added': 'Added: {0} ({1}) — {2}',
@@ -628,6 +649,23 @@ const _plStrings = <String, String>{
   'leaveNet': 'Wyjście kończy grę dla wszystkich. Zerwane połączenie nie — wystarczy wrócić do aplikacji.',
   'oppLeader': 'Dowódca przeciwnika',
   'qrInRoom': 'Pokaż QR dla gracza w przeglądarce',
+  'tabUnit': 'Jednostka',
+  'tabSpecial': 'Specjalna',
+  'tabWeather': 'Pogoda',
+  'playCard': 'Zagraj kartę',
+  'sp.horn': 'Podwaja siłę wszystkich jednostek w wybranym rzędzie. Jeden na rząd.',
+  'sp.scorch': 'Niszczy najsilniejsze jednostki na całym polu bitwy, bez bohaterów.',
+  'sp.decoy': 'Zamień z jedną ze swoich jednostek; ta wraca do ręki.',
+  'sp.mardroeme': 'Przemienia wszystkich berserkerów w wybranym rzędzie.',
+  'wxd.melee': 'Jednostki w zwarciu mają siłę 1 (obaj gracze).',
+  'wxd.ranged': 'Jednostki strzeleckie mają siłę 1 (obaj gracze).',
+  'wxd.siege': 'Jednostki oblężnicze mają siłę 1 (obaj gracze).',
+  'wxd.storm': 'Jednostki strzeleckie i oblężnicze mają siłę 1 (obaj gracze).',
+  'wxd.clear': 'Usuwa całą pogodę z pola bitwy.',
+  'onRow': 'Na rząd',
+  'activeTag': 'aktywna',
+  'decoyPick': 'Stuknij jednostkę, która wróci do ręki',
+  'noUnits': 'Brak jednostek po Twojej stronie',
   'starts': 'Zaczyna {0}',
   'added': 'Dodano: {0} ({1}) — {2}',
   'saved': 'Zapisano: {0}',

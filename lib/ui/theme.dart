@@ -123,3 +123,11 @@ IconData abilityIcon(String ability) => switch (ability) {
     };
 
 const heroIcon = Icons.star_rounded;
+
+IconData weatherIcon(String k) => switch (k) {
+      'melee' => Icons.ac_unit,
+      'ranged' => Icons.foggy,
+      'siege' => Icons.water_drop_outlined,
+      'storm' => Icons.thunderstorm_outlined,
+      _ => Icons.wb_sunny_outlined,
+    };
