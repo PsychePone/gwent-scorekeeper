@@ -15,6 +15,7 @@ import '../prefs.dart';
 import 'game.dart';
 import 'join.dart';
 import 'room.dart';
+import 'card_icons.dart';
 import 'theme.dart';
 
 enum SetupKind { create, join, local }
@@ -236,6 +237,7 @@ class _ProfilePickerState extends State<ProfilePicker> {
       Label(opp ? t('oppFaction') : t('faction')),
       Choice(
         options: {for (final f in factionKeys) f: t('f.$f')},
+        avatar: (f) => factionGlyph(f, size: 30),
         value: faction,
         onChanged: (v) {
           faction = v;

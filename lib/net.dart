@@ -444,6 +444,16 @@ Future<Conn?> acceptOrServe(HttpRequest req) async {
       return null;
     }
   }
+  // The number font (if bundled) for the browser guest.
+  if (req.method == 'GET' && req.uri.path == '/font' && CardFont.path != null) {
+    final data = await rootBundle.load(CardFont.path!);
+    req.response
+      ..headers.contentType = ContentType('font', CardFont.path!.toLowerCase().endsWith('.otf') ? 'otf' : 'ttf')
+      ..headers.set('Cache-Control', 'max-age=86400')
+      ..add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    await req.response.close();
+    return null;
+  }
   if (req.method == 'GET' && (req.uri.path == '/' || req.uri.path == '/index.html')) {
     // The string table and leader list for the browser's language are
     // baked into the page.

@@ -7,6 +7,7 @@ import '../net.dart';
 import '../prefs.dart';
 import 'game.dart';
 import 'room.dart' show leaderLabelOf;
+import 'card_icons.dart';
 import 'theme.dart';
 
 class JoinScreen extends StatefulWidget {
@@ -168,7 +169,8 @@ class _JoinScreenState extends State<JoinScreen> {
                   '${m['name']}${m['id'] == Prefs.deviceId ? ' (${t('you')})' : ''}${m['host'] == true ? ' · ${t('hostTag')}' : ''}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text(
+                subtitle: factionLine(
+                  ['${m['faction']}'],
                   [t('f.${m['faction']}'), if (m['ld'] != null) leaderLabelOf(m['ld'] as String?, (m['ldn'] ?? '') as String)].join(' · '),
                   style: const TextStyle(color: G.muted),
                 ),

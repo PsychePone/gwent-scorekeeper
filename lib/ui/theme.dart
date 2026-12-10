@@ -1,6 +1,8 @@
 // Tavern-table look: dark wood, brass, parchment cards.
 import 'package:flutter/material.dart';
 
+import 'card_icons.dart';
+
 class G {
   static const bg = Color(0xFF17120D);
   static const wood = Color(0xFF241B13);
@@ -17,6 +19,11 @@ class G {
   static const them = Color(0xFFD0614F);
 
   static const display = TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700, color: ink, height: 1.05);
+  /// Strengths and scores: the bundled number font if there is one.
+  static TextStyle digits(double size, {Color? color}) => CardFont.family == null
+      ? display.copyWith(fontSize: size, color: color)
+      // The card font is narrow; set it a bit larger to keep the same weight.
+      : display.copyWith(fontFamily: CardFont.family, fontSize: size * 1.25, height: .9, color: color);
 
   static ThemeData theme() {
     final base = ThemeData(
@@ -52,6 +59,10 @@ class G {
         selectedColor: row,
         side: const BorderSide(color: Colors.transparent),
         labelStyle: const TextStyle(color: ink, fontSize: 14),
+        // Room for the card-icon medallions next to chip labels.
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        avatarBoxConstraints: const BoxConstraints(maxWidth: 32, maxHeight: 32),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -80,7 +91,8 @@ class Choice<T> extends StatelessWidget {
   final Map<T, String> options;
   final T value;
   final ValueChanged<T> onChanged;
-  const Choice({super.key, required this.options, required this.value, required this.onChanged});
+  final Widget Function(T key)? avatar;
+  const Choice({super.key, required this.options, required this.value, required this.onChanged, this.avatar});
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -89,6 +101,7 @@ class Choice<T> extends StatelessWidget {
         children: [
           for (final e in options.entries)
             ChoiceChip(
+              avatar: avatar?.call(e.key),
               label: Text(e.value),
               selected: e.key == value,
               showCheckmark: false,

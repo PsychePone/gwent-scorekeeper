@@ -15,6 +15,7 @@ The interface is in Polish when the phone's language is Polish, and in English o
 - **Scorch and Row Scorch, graveyard with Medic revive (or a random revive), spies** (a spy goes to the opponent's side but still belongs to whoever played it), **Decoy**.
 - **Physical-edition abilities:** Berserker + Mardroeme (Berserker → Vildkaarl 14 with Morale, Young Berserker → Young Vildkaarl 8 with Tight Bond) and Summon (when the card leaves the battlefield, including at the end of a round, its side-deck card takes its place: Cow → Bovine Defense Force, Kambi → Hemdall, or your own).
 - **Original card icons** for rows, abilities, weather and factions (the hero card uses a gold star).
+- **Optional number font.** Put a `.ttf` or `.otf` into `assets/fonts/` and it is used for strengths and scores (see [assets/fonts/README.md](assets/fonts/README.md)).
 - **Random outcomes are drawn by the app** and shown in a dialog: which Monsters unit stays, which cards Skellige revives, random revives.
 - **All five standard factions** with their perks: Northern Realms (draw a card after each round won), Nilfgaard (wins ties), Scoia'tael (chooses who starts), Monsters (keep one unit), Skellige (2 cards back in round 3).
 - **Two turn modes** for duels: free play, or enforced turns where a round ends when everyone has passed. You can also choose who starts the first round and the rounds after it (by default the round winner, as the manual says). Every setup choice is remembered.

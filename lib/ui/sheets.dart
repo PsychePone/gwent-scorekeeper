@@ -162,7 +162,7 @@ class AddCardPanelState extends State<AddCardPanel> {
   }
 
   Widget _chip(String label, Widget Function(double size, Color color) icon, bool selected, VoidCallback onTap) => ChoiceChip(
-        avatar: icon(18, selected ? G.gold : G.muted),
+        avatar: icon(25, selected ? G.gold : G.muted),
         label: Text(label),
         selected: selected,
         showCheckmark: false,
@@ -228,9 +228,7 @@ class AddCardPanelState extends State<AddCardPanel> {
     final recents = editing ? <Map<String, dynamic>>[] : Prefs.recents;
     return [
       Label(t('row')),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final r in rowKeys) _chip(t('row.$r'), (sz, c) => rowGlyph(r, size: sz, color: c), row == r, () => setState(() => row = r)),
-      ]),
+      RowGrid(value: row, onChanged: (r) => setState(() => row = r)),
       const SizedBox(height: 8),
       Label(t('strength')),
       Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -262,18 +260,12 @@ class AddCardPanelState extends State<AddCardPanel> {
       ]),
       const SizedBox(height: 8),
       Label(t('perks')),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final k in abilityKeys)
-          _chip(t('ab.$k'), (sz, c) => abilityGlyph(k, size: sz, color: c), ab == k, () => setState(() => ab = k)),
-        FilterChip(
-          avatar: heroGlyph(size: 18, color: hero ? G.gold : G.muted),
-          label: Text(t('hero')),
-          selected: hero,
-          showCheckmark: false,
-          side: BorderSide(color: hero ? G.gold : Colors.transparent),
-          onSelected: (v) => setState(() => hero = v),
-        ),
-      ]),
+      PerkGrid(value: ab, onChanged: (k) => setState(() => ab = k)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
+        child: Text(t('abx.$ab'), style: const TextStyle(color: G.muted, fontSize: 13)),
+      ),
+      _HeroToggle(value: hero, onChanged: (v) => setState(() => hero = v)),
       if (ab == 'spy') ...[
         const SizedBox(height: 8),
         if (opponentSides.length > 1) ...[
@@ -302,7 +294,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final r in recents)
             ActionChip(
-              avatar: r['hero'] == true ? heroGlyph(size: 16) : abilityGlyph((r['ab'] ?? 'none') as String, size: 16),
+              avatar: r['hero'] == true ? heroGlyph(size: 22) : abilityGlyph((r['ab'] ?? 'none') as String, size: 22),
               label: Text('${(r['name'] as String?)?.isNotEmpty == true ? '${r['name']} ' : ''}${r['str']}'
                   '${r['extra'] != null ? ' + ${((r['extra']) as List).map((e) => e['s']).join(',')}' : ''}'),
               onPressed: () {
@@ -402,7 +394,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final cv in units)
             ActionChip(
-              avatar: rowGlyph(cv.card.row, size: 16),
+              avatar: rowGlyph(cv.card.row, size: 22),
               label: Text('${cv.card.name.isEmpty ? t('card') : cv.card.name} ${cv.value}'),
               onPressed: () => _table({'type': 'decoy', 'id': cv.card.id}),
             ),
@@ -411,9 +403,7 @@ class AddCardPanelState extends State<AddCardPanel> {
     }
     return [
       Label(t('onRow')),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final r in rowKeys) _chip(t('row.$r'), (sz, c) => rowGlyph(r, size: sz, color: c), row == r, () => setState(() => row = r)),
-      ]),
+      RowGrid(value: row, onChanged: (r) => setState(() => row = r)),
       const SizedBox(height: 12),
       _tile(
         icon: abilityGlyph('horn', size: 24, color: G.cardInk),
@@ -484,7 +474,7 @@ class AddCardPanelState extends State<AddCardPanel> {
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final r in rowKeys) _chip(t('row.$r'), (sz, c) => rowGlyph(r, size: sz, color: c), summon['r'] == r, () => setState(() => summon['r'] = r)),
           FilterChip(
-            avatar: heroGlyph(size: 16),
+            avatar: heroGlyph(size: 22),
             label: Text(t('hero')),
             selected: summon['h'] == true,
             showCheckmark: false,
@@ -608,7 +598,7 @@ class _CardSheet extends StatelessWidget {
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final r in rowKeys.where((r) => r != c.row))
                     ActionChip(
-                      avatar: rowGlyph(r, size: 16),
+                      avatar: rowGlyph(r, size: 22),
                       label: Text(t('row.$r')),
                       onPressed: () => act({'type': 'edit', 'id': c.id, 'row': r}),
                     ),
@@ -805,7 +795,11 @@ class TournamentPicker extends StatelessWidget {
                       'ldn': Prefs.leaderNameFor(f, opp: opp),
                     }, actor: seat);
                   },
-                  child: Text(t('f.$f')),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    factionGlyph(f, size: 22),
+                    const SizedBox(width: 8),
+                    Text(t('f.$f')),
+                  ]),
                 ),
             ]),
             const SizedBox(height: 10),
@@ -814,6 +808,125 @@ class TournamentPicker extends StatelessWidget {
       ]),
     );
   }
+}
+
+// ---------------- Perks ----------------
+
+/// Options as a grid of medallion tiles: the card icon with its name underneath.
+class IconGrid extends StatelessWidget {
+  final List<String> keys;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final Widget Function(String key, double size, Color color) icon;
+  final String Function(String key) label;
+  final int columns;
+  const IconGrid({
+    super.key,
+    required this.keys,
+    required this.value,
+    required this.onChanged,
+    required this.icon,
+    required this.label,
+    this.columns = 4,
+  });
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        const gap = 6.0;
+        final w = (box.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(spacing: gap, runSpacing: gap, children: [
+          for (final k in keys)
+            SizedBox(
+              width: w,
+              child: Material(
+                color: k == value ? G.row : G.wood,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: k == value ? G.gold : Colors.transparent, width: 1.5),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => onChanged(k),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                    child: Column(children: [
+                      SizedBox(
+                        height: 42,
+                        child: Center(child: icon(k, 34, k == value ? G.gold : G.muted)),
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label(k),
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 12, fontWeight: k == value ? FontWeight.w700 : FontWeight.w500),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+        ]);
+      });
+}
+
+/// Abilities, four per row.
+class PerkGrid extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+  const PerkGrid({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => IconGrid(
+        keys: abilityKeys,
+        value: value,
+        onChanged: onChanged,
+        icon: (k, sz, c) => abilityGlyph(k, size: sz, color: c),
+        label: (k) => t('ab.$k'),
+      );
+}
+
+/// The three rows side by side.
+class RowGrid extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+  const RowGrid({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => IconGrid(
+        keys: rowKeys,
+        value: value,
+        onChanged: onChanged,
+        columns: 3,
+        icon: (k, sz, c) => rowGlyph(k, size: sz, color: c),
+        label: (k) => t('row.$k'),
+      );
+}
+
+/// Hero is combined with any ability, so it is a switch of its own.
+class _HeroToggle extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const _HeroToggle({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: value ? G.row : G.wood,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: value ? G.gold : Colors.transparent, width: 1.5),
+        ),
+        child: SwitchListTile(
+          value: value,
+          onChanged: onChanged,
+          secondary: heroGlyph(size: 30, color: value ? G.gold : G.muted),
+          title: Text(t('hero'), style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t('heroHint'), style: const TextStyle(color: G.muted, fontSize: 12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
 }
 
 // ---------------- Muster ----------------

@@ -12,6 +12,7 @@ Future<void> main() async {
   await Prefs.init();
   await Updater.init();
   await CardIcons.init();
+  await CardFont.init();
   runApp(const GwentApp());
 }
 

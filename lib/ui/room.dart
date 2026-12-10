@@ -7,6 +7,7 @@ import '../engine.dart';
 import '../i18n.dart';
 import '../net.dart';
 import 'game.dart';
+import 'card_icons.dart';
 import 'theme.dart';
 
 class RoomScreen extends StatefulWidget {
@@ -82,7 +83,8 @@ class _RoomScreenState extends State<RoomScreen> {
                           ),
                         ),
                         title: Text('${m.profile.name}${m.isHost ? ' (${t('you')})' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(
+                        subtitle: factionLine(
+                          [m.profile.faction],
                           [t('f.${m.profile.faction}'), if (m.profile.leader != null) leaderLabelOf(m.profile.leader, m.profile.leaderName)]
                               .join(' · '),
                           style: const TextStyle(color: G.muted),

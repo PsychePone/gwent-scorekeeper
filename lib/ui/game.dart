@@ -386,14 +386,15 @@ class _PlayerBar extends StatelessWidget {
               SizedBox(
                 width: 64,
                 child: Text('${g.total(side)}',
-                    textAlign: TextAlign.right, style: G.display.copyWith(fontSize: 42, color: mine ? G.me : G.them)),
+                    textAlign: TextAlign.right, style: G.digits(42, color: mine ? G.me : G.them)),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(g.sideName(side),
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  Text(
+                  factionLine(
+                    [for (final i in seats) g.seats[i].faction],
                     '${seats.map((i) => t('f.${g.seats[i].faction}')).join(' & ')}${passed ? ' · ${t('passedTag')}' : ''}',
                     style: TextStyle(color: passed ? G.gold : G.muted, fontSize: 13),
                   ),
@@ -508,13 +509,18 @@ class _RowView extends StatelessWidget {
                 SizedBox(
                   width: 82,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      rowGlyph(row, size: 14, color: G.muted),
-                      const SizedBox(width: 4),
-                      Text('$sum', style: G.display.copyWith(fontSize: 26)),
-                    ]),
-                    Text(t('row.$row'), textAlign: TextAlign.center, style: const TextStyle(color: G.muted, fontSize: 11, height: 1.1)),
-                    const SizedBox(height: 2),
+                    Semantics(
+                      label: t('row.$row'),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        rowGlyph(row, size: CardIcons.path('row.$row') != null ? 22 : 18, color: G.muted),
+                        const SizedBox(width: 4),
+                        Text('$sum', style: G.digits(26)),
+                      ]),
+                    ),
+                    // With the card icons the symbol says which row it is; the name is only a fallback.
+                    if (CardIcons.path('row.$row') == null)
+                      Text(t('row.$row'), textAlign: TextAlign.center, style: const TextStyle(color: G.muted, fontSize: 11, height: 1.1)),
+                    const SizedBox(height: 4),
                     SizedBox(
                       height: 30,
                       child: TextButton.icon(
@@ -525,9 +531,9 @@ class _RowView extends StatelessWidget {
                           backgroundColor: horn ? G.gold : Colors.transparent,
                           foregroundColor: horn ? G.cardInk : G.muted,
                           disabledForegroundColor: horn ? G.cardInk : G.muted.withValues(alpha: .5),
-                          shape: StadiumBorder(side: BorderSide(color: horn ? G.gold : G.muted.withValues(alpha: .6))),
+                          shape: StadiumBorder(side: BorderSide(color: horn ? G.gold : G.muted.withValues(alpha: .3))),
                         ),
-                        icon: abilityGlyph('horn', size: 14),
+                        icon: Opacity(opacity: horn ? 1 : .4, child: abilityGlyph('horn', size: 17)),
                         label: const Text('×2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ),
@@ -584,7 +590,7 @@ class CardChip extends StatelessWidget {
           boxShadow: const [BoxShadow(color: Colors.black45, offset: Offset(0, 2))],
         ),
         child: Column(children: [
-          Text('${cv.value}', style: G.display.copyWith(fontSize: 24, color: color)),
+          Text('${cv.value}', style: G.digits(24, color: color)),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             if (c.hero) heroGlyph(size: 17, color: const Color(0xFF9A6F14)),
             if (c.ability != 'none') abilityGlyph(c.ability, size: 18, color: const Color(0xFF6B4A12)),
@@ -624,10 +630,15 @@ void showHelpSheet(BuildContext context) => showModalBottomSheet(
             for (final f in factionKeys)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(text: '${t('f.$f')}: ', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  TextSpan(text: t('fp.$f')),
-                ])),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(padding: const EdgeInsets.only(right: 10), child: factionGlyph(f, size: 24)),
+                  Expanded(
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: '${t('f.$f')}: ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      TextSpan(text: t('fp.$f')),
+                    ])),
+                  ),
+                ]),
               ),
           ]),
         ),

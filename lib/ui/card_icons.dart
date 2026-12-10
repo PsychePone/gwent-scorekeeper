@@ -86,6 +86,30 @@ class CardIcons {
   static Map<String, String> get all => Map.unmodifiable(_paths);
 }
 
+/// Optional number font: the first .ttf/.otf in assets/fonts/ is used for
+/// card strengths and scores. Without one the serif display font stays.
+class CardFont {
+  static String? path;
+  static String? family;
+
+  static Future<void> init() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      path = manifest
+          .listAssets()
+          .where((p) => p.startsWith('assets/fonts/'))
+          .where((p) => RegExp(r'\.(ttf|otf)$', caseSensitive: false).hasMatch(p))
+          .firstOrNull;
+      if (path == null) return;
+      final loader = FontLoader('CardDigits')..addFont(rootBundle.load(path!));
+      await loader.load();
+      family = 'CardDigits';
+    } catch (_) {
+      family = null;
+    }
+  }
+}
+
 Widget _glyph(String key, IconData fallback, double size, Color? color) {
   final p = CardIcons.path(key);
   if (p == null) return Icon(fallback, size: size, color: color);
@@ -102,3 +126,17 @@ Widget specialScorchGlyph({double size = 18, Color? color}) => CardIcons.path('s
     : _glyph('ab.scorch', Icons.dangerous_outlined, size, color);
 
 Widget heroGlyph({double size = 18, Color? color}) => _glyph('hero', heroIcon, size, color);
+
+/// Faction (deck) emblem; falls back to a shield icon.
+Widget factionGlyph(String f, {double size = 18, Color? color}) {
+  final p = CardIcons.path('f.$f');
+  if (p == null) return Icon(Icons.shield_outlined, size: size, color: color);
+  return Image.asset(p, width: size, height: size, filterQuality: FilterQuality.medium);
+}
+
+/// Faction emblems followed by a muted label, for subtitles.
+Widget factionLine(List<String> factions, String text, {TextStyle? style, double size = 18}) => Row(children: [
+      for (final f in factions) Padding(padding: const EdgeInsets.only(right: 4), child: factionGlyph(f, size: size)),
+      const SizedBox(width: 2),
+      Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+    ]);

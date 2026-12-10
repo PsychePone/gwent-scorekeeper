@@ -16,6 +16,7 @@
 <style>
 :root{--bg:#17120d;--wood:#241b13;--row:#2e2319;--ink:#efe3c8;--mut:#a8957a;--gold:#d4ab52;--card:#e9dcc0;--cink:#241a10;--up:#2f7a3a;--dn:#b02a1e;--frost:#1f3445;--me:#5fb3b0;--them:#d0614f}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+@font-face{font-family:CardDigits;src:url(/font);font-display:swap;size-adjust:125%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
 h1,h2,.disp{font-family:Georgia,"Times New Roman",serif;font-weight:700;line-height:1.05;margin:0}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;min-height:44px}
@@ -26,6 +27,20 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{padding:0 12px;border-radius:10px;background:var(--wood);border:1px solid transparent}
 .seg button.on{border-color:var(--gold);background:var(--row);font-weight:700}
+.grid{display:grid;gap:6px}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 4px;border-radius:12px;background:var(--wood);border:1.5px solid transparent;min-height:72px;font-size:12px;font-weight:500}
+.grid button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.grid button.on{border-color:var(--gold);background:var(--row);font-weight:700}
+.grid .gi{width:42px;height:42px;object-fit:contain}.grid .gn{font-size:34px;line-height:42px;text-align:center;color:var(--mut)}.grid button.on .gn{color:var(--gold)}.g4 button{font-size:11px}
+.abx{font-size:13px;margin:8px 2px 6px}
+.hn:not(.on) .ic{opacity:.4}
+.herot{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 14px;border-radius:12px;background:var(--wood);border:1.5px solid transparent}
+.herot.on{border-color:var(--gold);background:var(--row)}
+.herot .hi{width:30px;height:30px;object-fit:contain;font-size:26px;color:var(--mut);text-align:center;line-height:30px}.herot.on .hi{color:var(--gold)}
+.herot .ht{flex:1;display:flex;flex-direction:column}.herot .ht .muted{font-size:12px}
+.herot .sw{width:44px;height:26px;border-radius:13px;border:2px solid var(--mut);position:relative;flex:none}
+.herot .sw::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--mut);transition:left .15s}
+.herot.on .sw{border-color:var(--gold);background:var(--gold)}.herot.on .sw::after{left:21px;background:var(--bg)}
 .nums button{width:46px;padding:0;font-weight:700}
 .pri{background:var(--gold);color:#1a1209;font-weight:700;border-radius:10px;padding:0 16px}
 .sec{background:var(--wood);border-radius:10px;padding:0 16px}
@@ -47,7 +62,7 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .pl{padding:8px 10px;background:var(--wood);border-radius:12px;border:2px solid transparent;margin:4px 0}
 .pl .hd{display:flex;align-items:center;gap:10px}
 .pl.act{border-color:var(--gold)}
-.pl .tot{font-family:Georgia,serif;font-size:42px;font-weight:700;line-height:1;width:64px;text-align:right}
+.pl .tot{font-family:CardDigits,Georgia,serif;font-size:42px;font-weight:700;line-height:1;width:64px;text-align:right}
 .pl.me .tot{color:var(--me)}.pl.th .tot{color:var(--them)}
 .pl .nm{flex:1;display:grid}.pl .nm b{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pts{color:var(--gold);font-weight:700;white-space:nowrap}
@@ -59,16 +74,16 @@ input{font:inherit;font-size:16px;min-height:46px;padding:0 12px;border-radius:1
 .row{display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;background:var(--row);border-radius:8px;padding:5px;min-height:78px;margin-bottom:4px}
 .row.w{background:linear-gradient(90deg,var(--frost),var(--row) 70%)}
 .rl{display:grid;align-content:center;justify-items:center;gap:2px;text-align:center;border-right:1px solid #d4ab524d;padding-right:4px}
-.rl b{font-family:Georgia,serif;font-size:28px;line-height:1}.rl span{font-size:11px;color:var(--mut);line-height:1.1}
+.rl b{font-family:CardDigits,Georgia,serif;font-size:28px;line-height:1}.rl span{font-size:11px;color:var(--mut);line-height:1.1}
 .hn{min-height:30px;font-size:11px;font-weight:700;padding:0 8px;border-radius:15px;border:1px solid var(--mut);color:var(--mut)}
 .hn.on{background:var(--gold);border-color:var(--gold);color:#1a1209}.hn:disabled{opacity:.55}
 .mard{font-size:11px;color:var(--gold);font-weight:700}
-.ic{width:18px;height:18px;vertical-align:middle;object-fit:contain}.card .ic{width:16px;height:16px}.seg .ic{margin-right:4px}
+.ic{width:18px;height:18px;vertical-align:middle;object-fit:contain}.card .ic{width:16px;height:16px}.rl .rw{width:24px;height:24px;margin-right:4px}.seg .ic{width:28px;height:28px;margin-right:6px}.fi{width:18px;height:18px;vertical-align:-4px;margin-right:4px;object-fit:contain}.seg .fi{width:24px;height:24px;margin-right:6px}
 .cards{display:flex;flex-wrap:wrap;gap:5px;align-content:center;align-items:center;min-height:64px}
 .cards.ed{cursor:copy}.cards.ed:empty::after{content:attr(data-e);font-size:13px;color:var(--mut)}
 .card{width:56px;height:68px;background:var(--card);color:var(--cink);border-radius:6px;display:grid;justify-items:center;align-content:start;padding:3px 2px;box-shadow:0 2px 0 #0007;border:2px solid transparent;min-height:0}
 .card.h{border-color:#b88a2a;background:linear-gradient(#f6e3a6,#e9dcc0)}
-.card .v{font-family:Georgia,serif;font-size:24px;font-weight:700;line-height:1}
+.card .v{font-family:CardDigits,Georgia,serif;font-size:24px;font-weight:700;line-height:1}
 .card.up .v{color:var(--up)}.card.dn .v{color:var(--dn)}
 .card .n{font-size:10.5px;line-height:1.15;max-width:52px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .card .t{font-size:9.5px;font-weight:700;color:#6b4a12;max-width:52px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -156,7 +171,7 @@ function drawJoin(){
   $('jTitle').textContent=t('appTitle');$('jIntro').textContent=t('webIntro');
   $('jNickL').textContent=t('nickname');$('jNick').placeholder=t('nicknameHint');
   $('jFacL').textContent=t('faction');$('jRules').textContent=t('webRulesNote');$('jGo').textContent=t('webJoin');
-  $('jFac').innerHTML=FACS.map(f=>`<button data-f="${f}" class="${f===fac?'on':''}">${esc(t('f.'+f))}</button>`).join('');
+  $('jFac').innerHTML=FACS.map(f=>`<button data-f="${f}" class="${f===fac?'on':''}">${ic('f.'+f,'fi')}${esc(t('f.'+f))}</button>`).join('');
   $('jPerk').textContent=t('fp.'+fac);
   $('jLdL').textContent=t('leaderPick');
   const cur=leaderOf(fac);
@@ -190,7 +205,7 @@ function connect(rejoin){
 let retryT;function retryLater(rejoin){clearTimeout(retryT);retryT=setTimeout(()=>connect(rejoin),2000)}
 function drawRoom(m){const host=m.members.find(x=>x.host);
   overlay(`<h2 style="margin-bottom:6px">${esc(t('mode.'+m.mode))}</h2><div class="spin" style="margin:12px auto"></div><p>${esc(t('waitHost',[host?host.name:'?']))}</p>`
-    +m.members.map(x=>`<div class="mem"><b>${esc(x.name)}${x.id===id?' ('+esc(t('you'))+')':''}${m.mode==='team'?' · '+esc(t(x.team===0?'teamA':'teamB')):''}</b><br><span class="muted">${esc(t('f.'+x.faction))}${x.ld?' · '+esc(leaderLabel(x.ld,x.ldn)):''}</span></div>`).join(''))}
+    +m.members.map(x=>`<div class="mem"><b>${esc(x.name)}${x.id===id?' ('+esc(t('you'))+')':''}${m.mode==='team'?' · '+esc(t(x.team===0?'teamA':'teamB')):''}</b><br><span class="muted">${ic('f.'+x.faction,'fi')}${esc(t('f.'+x.faction))}${x.ld?' · '+esc(leaderLabel(x.ld,x.ldn)):''}</span></div>`).join(''))}
 function startGame(){started=true;store.set('game',JSON.stringify({host:location.host,seat:ME}));
   $('join').style.display='none';$('game').style.display='block';$('bar').hidden=false;overlay('');render()}
 function fail(msg){closing=true;ws&&ws.close();ws=null;overlay(`<p>${esc(msg)}</p><button class="pri" id="ovRetry">${esc(t('webReconnect'))}</button>`);$('ovRetry').onclick=()=>{overlay('');location.reload()}}
@@ -229,12 +244,12 @@ function status(){const p=[];
   return p.join(' · ')}
 function plHTML(pi){const P=G.sides[pi],ss=seatsOn(pi),passed=ss.every(i=>G.seats[i].passed),act=turnsOn()&&G.seats[G.turn].side===pi&&!G.over;
   const ffa=G.rules.mode==='ffa';
-  return`<div class="pl ${pi===MY()?'me':'th'}${act?' act':''}"><div class="hd"><span class="tot">${total(pi)}</span><span class="nm"><b>${esc(sideName(pi))}</b><span class="muted" style="${passed?'color:var(--gold)':''}">${esc(ss.map(i=>t('f.'+G.seats[i].f)).join(' & '))}${passed?' · '+esc(t('passedTag')):''}</span></span>`
+  return`<div class="pl ${pi===MY()?'me':'th'}${act?' act':''}"><div class="hd"><span class="tot">${total(pi)}</span><span class="nm"><b>${esc(sideName(pi))}</b><span class="muted" style="${passed?'color:var(--gold)':''}">${ss.map(i=>ic('f.'+G.seats[i].f,'fi')).join('')}${esc(ss.map(i=>t('f.'+G.seats[i].f)).join(' & '))}${passed?' · '+esc(t('passedTag')):''}</span></span>`
    +(ffa?`<span class="pts">${esc(t('pts',[String(P.pts||0),String(G.seats.length+1)]))}</span>`:`<span class="gems" aria-label="${esc(t('gems',[String(P.gems)]))}">${[0,1].map(i=>`<i class="gem${i<P.gems?' on':''}"></i>`).join('')}</span>`)
    +`<button class="gbtn" data-grave="${pi}">${esc(t('graveyard',[String(P.grave.length)]))}</button></div>`
    +(ss.some(i=>G.seats[i].ld)?`<div class="ldr">${ss.filter(i=>G.seats[i].ld).map(i=>{const x=G.seats[i],l=LEADERS.find(q=>q.id===x.ld),off=x.ldu||blocked(i);return`<button data-ldr="${i}" class="${off?'off':''}">${esc(leaderLabel(x.ld,x.ldn).split(': ').pop())}${l&&l.kind==='passive'?' ✦':''}</button>`}).join('')}</div>`:'')+`</div>`}
 function rowHTML(pi,r){const vals=rowValues(pi,r),sum=vals.reduce((a,x)=>a+x.v,0),ed=pi===MY(),P=G.sides[pi],horn=P.horn[r],mard=P.mard&&P.mard[r];
-  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b>${ic('row.'+r)}${sum}</b><span>${esc(t('row.'+r))}</span><button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${(c.h&&ICONS.has('hero'))||ICONS.has('ab.'+c.a)?(c.h?ic('hero'):'')+(c.a!=='none'?ic('ab.'+c.a):''):esc(tag(c))}</span></button>`).join('')}</div></div>`}
+  return`<div class="row${G.w[r]?' w':''}"><div class="rl"><b title="${esc(t('row.'+r))}">${ic('row.'+r,'ic rw')}${sum}</b>${ICONS.has('row.'+r)?'':`<span>${esc(t('row.'+r))}</span>`}<button class="hn${horn?' on':''}" ${ed?`data-horn="${r}"`:'disabled'}>${esc(t('hornBtn'))}</button>${mard?`<span class="mard">${esc(t('ab.mardroeme'))}</span>`:''}</div><div class="cards${ed?' ed':''}" ${ed?`data-add="${r}"`:''} data-e="${esc(t('tapToAdd'))}">${vals.map(({c,v})=>`<button class="card${c.h?' h':''}${v>c.s?' up':v<c.s?' dn':''}" data-c="${c.id}"><span class="v">${v}</span><span class="n">${esc(label(c))}</span><span class="t">${(c.h&&ICONS.has('hero'))||ICONS.has('ab.'+c.a)?(c.h?ic('hero'):'')+(c.a!=='none'?ic('ab.'+c.a):''):esc(tag(c))}</span></button>`).join('')}</div></div>`}
 function render(){if(!G)return;
   $('status').textContent=status();
   const w=G.w,wx={melee:w.melee,ranged:w.ranged,siege:w.siege,storm:w.ranged&&w.siege,clear:false};
@@ -243,7 +258,7 @@ function render(){if(!G)return;
     ?`<div class="banner"><b>${esc(G.seats[ME].name)}: ${esc(t('chooseStarter'))}</b><div class="seg" style="margin-top:8px">${G.seats.map((x,i)=>`<button class="pri" data-start="${i}">${esc(x.name)}</button>`).join('')}</div></div>`
     :`<div class="banner">${esc(t('waitChooser',[G.seats[G.choosing].name]))}</div>`;
   if(G.tour&&G.tour.picking){const tr=G.tour;
-    top+=`<div class="banner"><h2 style="font-size:22px">${esc(t('pickTitle',[String(tr.game+1)]))}</h2>`+(tr.picks[ME]==null?`<p>${esc(t('pickFor',[G.seats[ME].name]))}</p><div class="seg">${FACS.filter(f=>!tr.won[ME].includes(f)&&!(ME===tr.last&&f===G.seats[ME].f)).map(f=>`<button class="pri" data-pick="${f}">${esc(t('f.'+f))}</button>`).join('')}</div>`:`<p class="muted">${esc(t('waitPick',[G.seats.filter((x,i)=>tr.picks[i]==null).map(x=>x.name).join(', ')]))}</p>`)+`</div>`}
+    top+=`<div class="banner"><h2 style="font-size:22px">${esc(t('pickTitle',[String(tr.game+1)]))}</h2>`+(tr.picks[ME]==null?`<p>${esc(t('pickFor',[G.seats[ME].name]))}</p><div class="seg">${FACS.filter(f=>!tr.won[ME].includes(f)&&!(ME===tr.last&&f===G.seats[ME].f)).map(f=>`<button class="pri" data-pick="${f}">${ic('f.'+f,'fi')}${esc(t('f.'+f))}</button>`).join('')}</div>`:`<p class="muted">${esc(t('waitPick',[G.seats.filter((x,i)=>tr.picks[i]==null).map(x=>x.name).join(', ')]))}</p>`)+`</div>`}
   $('board').innerHTML=top+OPPS().map(o=>plHTML(o)+[...ROWS].reverse().map(r=>rowHTML(o,r)).join('')).join('<div style="height:8px"></div>')
     +`<div class="wx" data-wxtab="1">${(wx.storm?['storm']:[]).concat(['melee','ranged','siege'].filter(k=>wx[k]&&!(wx.storm&&k!=='melee'))).map(k=>`<button class="on" data-wxtab="1">${esc(t('wx.'+k))}</button>`).join('')||`<span class="muted">☀</span>`}</div>`
     +ROWS.map(r=>rowHTML(MY(),r)).join('')+plHTML(MY());
@@ -291,7 +306,7 @@ function drawAdd(){const f=form;
   if(f.tab===1){const P=G.sides[MY()];
     if(f.pick){const units=[];ROWS.forEach(r=>rowValues(MY(),r).forEach(x=>{if(!x.c.h&&x.c.a!=='decoy')units.push(x)}));
       sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<p>${esc(t('decoyPick'))}</p><div class="seg">${units.map(x=>`<button data-decoy="${x.c.id}">${esc(label(x.c))} ${x.v}</button>`).join('')||`<span class="muted">${esc(t('noUnits'))}</span>`}</div>`,{k:'add'});return}
-    sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div class="lab">${esc(t('onRow'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div><div style="height:10px"></div>`
+    sheet(`<h2>${esc(t('playCard'))}</h2>${tabsHTML()}<div class="lab">${esc(t('onRow'))}</div><div class="grid g3">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${ic('row.'+r,'gi')}<span>${esc(t('row.'+r))}</span></button>`).join('')}</div><div style="height:10px"></div>`
       +tileHTML('data-sp="horn"',t('ab.horn')+' · '+t('row.'+f.row),t('sp.horn'),P.horn[f.row])
       +tileHTML('data-sc="1"',t('scorch'),t('sp.scorch'),false)
       +tileHTML('data-pickdecoy="1"',t('ab.decoy'),t('sp.decoy'),false)
@@ -301,9 +316,11 @@ function drawAdd(){const f=form;
   drawUnit()}
 function drawUnit(){const f=form,rc=f.edit?[]:recents(),opps=OPPS();
   sheet(`<h2>${esc(t(f.edit?'editTitle':'playCard'))}</h2>${tabsHTML()}
-  <div class="lab">${esc(t('row'))}</div><div class="seg">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${esc(t('row.'+r))}</button>`).join('')}</div>
+  <div class="lab">${esc(t('row'))}</div><div class="grid g3">${ROWS.map(r=>`<button data-f="row" data-v="${r}" class="${f.row===r?'on':''}">${ic('row.'+r,'gi')}<span>${esc(t('row.'+r))}</span></button>`).join('')}</div>
   <div class="lab">${esc(t('strength'))}</div><div class="seg nums">${NUMS.map(n=>`<button data-f="str" data-v="${n}" class="${f.str===n?'on':''}">${n}</button>`).join('')}<input id="fStr" type="number" inputmode="numeric" min="0" max="99" value="${f.str}" style="width:84px" aria-label="${esc(t('other'))}"></div>
-  <div class="lab">${esc(t('perks'))}</div><div class="seg">${ABS.map(k=>`<button data-f="ab" data-v="${k}" class="${f.ab===k?'on':''}">${ic('ab.'+k)}${esc(t('ab.'+k))}</button>`).join('')}<button data-f="hero" class="${f.hero?'on':''}">${esc(t('hero'))}</button></div>
+  <div class="lab">${esc(t('perks'))}</div><div class="grid g4">${ABS.map(k=>`<button data-f="ab" data-v="${k}" class="${f.ab===k?'on':''}">${ic('ab.'+k,'gi')||(k==='none'?'<span class="gi gn">⊘</span>':'')}<span>${esc(t('ab.'+k))}</span></button>`).join('')}</div>
+  <p class="muted abx">${esc(t('abx.'+f.ab))}</p>
+  <button data-f="hero" class="herot${f.hero?' on':''}">${ic('hero','hi')||'<span class="hi">★</span>'}<span class="ht"><b>${esc(t('hero'))}</b><span class="muted">${esc(t('heroHint'))}</span></span><span class="sw"></span></button>
   ${f.ab==='spy'?(opps.length>1?`<div class="lab">${esc(t('spyTarget'))}</div><div class="seg">${opps.map(o=>`<button data-f="spy" data-v="${o}" class="${(f.spy??opps[0])===o?'on':''}">${esc(sideName(o))}</button>`).join('')}</div>`:`<p class="muted" style="color:var(--gold)">${esc(t('spyHint'))}</p>`):''}
   ${f.ab==='summon'?`<div class="lab">${esc(t('summonPreset'))}</div><div class="seg">${Object.keys(SUMMON).map(k=>`<button data-f="sum" data-v="${k}" class="${f.sum.n===SUMMON[k].n?'on':''}">${esc(t(k))}</button>`).join('')}</div>`:''}
   ${f.ab==='berserker'?`<div class="lab">${esc(t('berserkPreset'))}</div><div class="seg"><button data-f="bz" data-v="14" class="${(f.ts??(f.str<=2?8:14))===14?'on':''}">${esc(t('berserkBig'))}</button><button data-f="bz" data-v="8" class="${(f.ts??(f.str<=2?8:14))===8?'on':''}">${esc(t('berserkYoung'))}</button></div>`:''}
