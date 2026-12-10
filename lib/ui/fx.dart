@@ -35,17 +35,20 @@ class Wood {
       );
 
   /// Panels (player bars): a raised board, darker, with a lit top edge.
-  static BoxDecoration panel({Color border = Colors.transparent}) => BoxDecoration(
+  /// [docked]: flush with the screen edges and the action bar below.
+  static BoxDecoration panel({Color border = Colors.transparent, bool docked = false}) => BoxDecoration(
         color: G.wood,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border == Colors.transparent ? const Color(0x33C9A36A) : border, width: 2),
+        borderRadius: docked ? const BorderRadius.vertical(top: Radius.circular(12)) : BorderRadius.circular(12),
+        border: docked
+            ? Border(top: BorderSide(color: border == Colors.transparent ? const Color(0x55C9A36A) : border, width: 2))
+            : Border.all(color: border == Colors.transparent ? const Color(0x33C9A36A) : border, width: 2),
         image: DecorationImage(
           image: _lane,
           repeat: ImageRepeat.repeat,
           scale: 2,
           colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .55), BlendMode.darken),
         ),
-        boxShadow: const [BoxShadow(color: Color(0x99000000), offset: Offset(0, 3))],
+        boxShadow: [BoxShadow(color: const Color(0x99000000), offset: Offset(0, docked ? -2 : 3))],
       );
 }
 

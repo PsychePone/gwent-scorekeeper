@@ -183,11 +183,16 @@ class AddCardPanelState extends State<AddCardPanel> {
             Text(editing ? t('editTitle') : t('playCard'), style: G.display.copyWith(fontSize: 26)),
             const SizedBox(height: 12),
             if (!editing) ...[
-              SegmentedButton<int>(
+              LayoutBuilder(builder: (context, box) {
+                // Icons only when there is room; labels never wrap, they
+                // shrink a little instead (large system font sizes).
+                final icons = box.maxWidth / MediaQuery.textScalerOf(context).scale(1) > 360;
+                Widget label(String k) => FittedBox(fit: BoxFit.scaleDown, child: Text(t(k), maxLines: 1, softWrap: false));
+                return SegmentedButton<int>(
                 segments: [
-                  ButtonSegment(value: 0, icon: const Icon(Icons.person_outline), label: Text(t('tabUnit'))),
-                  ButtonSegment(value: 1, icon: const Icon(Icons.auto_awesome_outlined), label: Text(t('tabSpecial'))),
-                  ButtonSegment(value: 2, icon: const Icon(Icons.cloud_outlined), label: Text(t('tabWeather'))),
+                  ButtonSegment(value: 0, icon: icons ? const Icon(Icons.person_outline) : null, label: label('tabUnit')),
+                  ButtonSegment(value: 1, icon: icons ? const Icon(Icons.auto_awesome_outlined) : null, label: label('tabSpecial')),
+                  ButtonSegment(value: 2, icon: icons ? const Icon(Icons.cloud_outlined) : null, label: label('tabWeather')),
                 ],
                 selected: {tab},
                 showSelectedIcon: false,
@@ -197,12 +202,14 @@ class AddCardPanelState extends State<AddCardPanel> {
                   foregroundColor: G.ink,
                   side: const BorderSide(color: G.row),
                   minimumSize: const Size(0, 46),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                 ),
                 onSelectionChanged: (v) => setState(() {
                   tab = v.first;
                   picking = false;
                 }),
-              ),
+              );
+              }),
               const SizedBox(height: 12),
             ],
             if (!s.isNet && tab != 2) ...[

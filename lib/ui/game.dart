@@ -188,10 +188,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 900),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                         child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (!s.connected) _banner(t('reconnecting'), Icons.wifi_off, spin: true),
@@ -204,10 +207,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                             for (final o in opponents) ..._sideBlock(o, top: true),
                             _weather(),
                             for (final r in rowKeys) _RowView(screen: this, side: mySide, row: r),
-                            const SizedBox(height: 4),
-                            _PlayerBar(screen: this, side: mySide),
                           ],
                         ),
+                          ),
+                          // Your bar is docked edge to edge on the action bar.
+                          _PlayerBar(screen: this, side: mySide, docked: true),
+                        ],
                       ),
                     ),
                   ),
@@ -436,7 +441,8 @@ class _PlayerBar extends StatelessWidget {
   final int side;
   final VoidCallback? onTap;
   final bool expanded;
-  const _PlayerBar({required this.screen, required this.side, this.onTap, this.expanded = true});
+  final bool docked;
+  const _PlayerBar({required this.screen, required this.side, this.onTap, this.expanded = true, this.docked = false});
 
   @override
   Widget build(BuildContext context) {
@@ -446,12 +452,13 @@ class _PlayerBar extends StatelessWidget {
     final passed = seats.every((i) => g.seats[i].passed);
     final mine = side == screen.mySide;
     final active = g.rules.enforcedTurns && g.sideOf(g.turn) == side && g.over == null;
+    final radius = docked ? const BorderRadius.vertical(top: Radius.circular(12)) : BorderRadius.circular(12);
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: Ink(
-        decoration: Wood.panel(border: active ? G.gold : Colors.transparent),
+        decoration: Wood.panel(border: active ? G.gold : Colors.transparent, docked: docked),
         child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
