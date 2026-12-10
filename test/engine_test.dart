@@ -84,7 +84,7 @@ void main() {
     s.apply({'type': 'pass'}, 0, strict: true);
     expect(s.round, 2);
     expect(s.p[1].gems, 1);
-    expect(s.turn, 1, reason: 'loser starts by default');
+    expect(s.turn, 0, reason: 'winner starts the next round by default');
   });
 
   test('strict mode: cannot edit opponent cards, spy goes to opponent', () {

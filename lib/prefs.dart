@@ -36,7 +36,7 @@ class Prefs {
   static String get firstStarter => _p.getString('firstStarter') ?? 'random';
   static set firstStarter(String v) => _p.setString('firstStarter', v);
 
-  static String get nextRule => _p.getString('nextRule') ?? 'loser';
+  static String get nextRule => _p.getString('nextRule') ?? 'winner';
   static set nextRule(String v) => _p.setString('nextRule', v);
 
   static List<Map<String, dynamic>> get recents {

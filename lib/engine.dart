@@ -16,7 +16,7 @@ const abilityKeys = ['none', 'bond', 'morale', 'horn', 'spy', 'medic', 'muster',
 const factionKeys = ['nr', 'nf', 'st', 'mo', 'sk'];
 
 /// Who starts round 2 and 3.
-const nextRoundRules = ['loser', 'winner', 'alternate'];
+const nextRoundRules = ['winner', 'loser', 'alternate'];
 
 class GCard {
   int id;
@@ -108,10 +108,10 @@ class GPlayer {
 class MatchRules {
   bool turns;
   String nextRule;
-  MatchRules({this.turns = false, this.nextRule = 'loser'});
+  MatchRules({this.turns = false, this.nextRule = 'winner'});
   Map<String, dynamic> toJson() => {'turns': turns, 'next': nextRule};
   factory MatchRules.fromJson(Map<String, dynamic> j) =>
-      MatchRules(turns: (j['turns'] ?? false) as bool, nextRule: (j['next'] ?? 'loser') as String);
+      MatchRules(turns: (j['turns'] ?? false) as bool, nextRule: (j['next'] ?? 'winner') as String);
 }
 
 class CardValue {
@@ -539,10 +539,11 @@ class GameState {
       }
     }
 
+    // Official rule: the round winner starts the next round.
     starter = switch (rules.nextRule) {
-      'winner' => w < 0 ? 1 - starter : w,
+      'loser' => w < 0 ? 1 - starter : 1 - w,
       'alternate' => 1 - starter,
-      _ => w < 0 ? 1 - starter : 1 - w,
+      _ => w < 0 ? 1 - starter : w,
     };
     turn = starter;
     if (rules.turns) m.add(['starts', p[starter].name]);

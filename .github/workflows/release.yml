@@ -59,9 +59,10 @@ jobs:
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          # Fails early with a clear message if the password secret does not
-          # match the keystore (e.g. pasted with extra whitespace).
-          keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias gwent
+          SIZE=$(stat -c %s "$ANDROID_KEYSTORE_PATH")
+          echo "Decoded keystore: $SIZE bytes"
+          keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias gwent > /dev/null \
+            || { echo "::error::Keystore check failed. If the size above is not 4294 bytes, ANDROID_KEYSTORE_BASE64 was pasted incompletely; otherwise check ANDROID_KEYSTORE_PASSWORD."; exit 1; }
 
       - name: Build APK
         env:
