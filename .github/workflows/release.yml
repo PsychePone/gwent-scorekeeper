@@ -81,6 +81,10 @@ jobs:
 
   ios:
     runs-on: macos-latest
+    # macOS runners are sometimes unavailable; the Android release must not
+    # wait for or depend on them.
+    timeout-minutes: 30
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -107,7 +111,8 @@ jobs:
 
   release:
     needs: [android, ios]
-    if: needs.android.outputs.signed == 'true'
+    # Publish whenever Android built, with or without the iOS build.
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.android.outputs.signed == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -120,6 +125,7 @@ jobs:
         run: |
           TAG="v$VERSION"
           TITLE="Gwent Scorekeeper $VERSION"
+          shopt -s nullglob
           gh release create "$TAG" gwent-scorekeeper*.apk gwent-scorekeeper*.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
